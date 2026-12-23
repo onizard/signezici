@@ -5,7 +5,7 @@
 const $ = id => document.getElementById(id);
 const SVGNS = "http://www.w3.org/2000/svg";
 const SIG_W = 1000, SIG_H = 400, INK = "#2b2f33";
-const APP_VERSION = "v12";
+const APP_VERSION = "v13";
 const MODE_LABEL = { sign: "à signer", paraphe: "à parapher", both: "à parapher et à signer" };
 const inkOf = s => s.strokes || s.initials || [];
 const verbOf = s => s.strokes && s.initials ? "Paraphé et signé" : s.initials ? "Paraphé" : "Signé";
@@ -50,8 +50,17 @@ function layoutPages(container) {
   container.style.height = Math.round(H) + "px";
   for (const p of pages) p.el.style.width = Math.floor(Math.min(cw, H * p.ratio)) + "px";
   container.classList.toggle("chain", pages.length > 1);
-  chainScroll(container);
+  chainScroll(container); updateLock(container);
 }
+// Tant que le cadre du document est coupé par le bord de l'écran, on ne peut pas faire défiler ses pages :
+// le premier geste dessus ramène d'abord le cadre en entier à l'écran.
+function cutBy(c) {                               // de combien le cadre dépasse (négatif : en haut, positif : en bas)
+  const r = c.getBoundingClientRect(), vh = window.innerHeight;
+  return r.top < -2 ? r.top - 12 : r.bottom > vh + 2 ? r.bottom - vh + 12 : 0;
+}
+function updateLock(c) { c.classList.toggle("locked", c.classList.contains("chain") && cutBy(c) !== 0); }
+function reveal(c) { const d = cutBy(c); if (d) window.scrollBy({ top: d, behavior: "smooth" }); }
+for (const ev of ["scroll", "resize"]) addEventListener(ev, () => { for (const id of ["c-pages", "d-pages"]) updateLock($(id)); }, { passive: true });
 // En bout de document, le défilement de l'application se fait en deux temps : il faut relever le doigt,
 // puis glisser de nouveau. Un geste qui amène à la dernière page ne fait donc jamais défiler l'application.
 function chainScroll(c) {
@@ -61,6 +70,7 @@ function chainScroll(c) {
   const atEnd = down => down ? c.scrollTop + c.clientHeight >= c.scrollHeight - 2 : c.scrollTop <= 1;
   c.addEventListener("touchstart", e => {
     cancelAnimationFrame(raf); y = e.touches[0].clientY; v = 0; t = e.timeStamp;
+    if (c.classList.contains("locked")) { bottom0 = top0 = false; reveal(c); return; }   // cadre coupé : ce geste le ramène à l'écran, rien d'autre
     bottom0 = atEnd(true); top0 = atEnd(false);       // où en était le document quand le doigt s'est posé
   }, { passive: true });
   c.addEventListener("touchmove", e => {
@@ -73,11 +83,12 @@ function chainScroll(c) {
     step();
   }, { passive: true });
   c.addEventListener("wheel", e => {                // à la molette : même règle, après une courte pause
+    if (c.classList.contains("locked")) { e.preventDefault(); reveal(c); lastWheel = e.timeStamp; wheelOk = false; return; }
     const now = e.timeStamp, end = live() && e.deltaY && atEnd(e.deltaY > 0);
     if (!end) wheelOk = false; else if (now - lastWheel > 300) wheelOk = true;
     lastWheel = now;
     if (end && wheelOk) window.scrollBy(0, e.deltaY);
-  }, { passive: true });
+  }, { passive: false });
 }
 function showPage(container, index) {            // amène une page dans le cadre
   const p = (container._pages || [])[index]; if (p) container.scrollTo({ top: p.el.parentNode.offsetTop - container.offsetTop, behavior: "smooth" });
