@@ -5,7 +5,7 @@
 const $ = id => document.getElementById(id);
 const SVGNS = "http://www.w3.org/2000/svg";
 const SIG_W = 1000, SIG_H = 400, INK = "#2b2f33";
-const APP_VERSION = "v9 · page par page";
+const APP_VERSION = "v10";
 const MODE_LABEL = { sign: "à signer", paraphe: "à parapher", both: "à parapher et à signer" };
 const inkOf = s => s.strokes || s.initials || [];
 const verbOf = s => s.strokes && s.initials ? "Paraphé et signé" : s.initials ? "Paraphé" : "Signé";
@@ -58,7 +58,6 @@ async function renderPdf(bytes, container, onTap) {
   container.textContent = ""; container.classList.add("paged"); container.scrollTop = 0;
   const pdf = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
   const pages = []; container._pages = pages;
-  const hint = $(container.id + "-hint"); if (hint) show(hint, pdf.numPages > 1);
   const cssW = Math.min(container.clientWidth || 600, 900);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   for (let i = 1; i <= pdf.numPages; i++) {
