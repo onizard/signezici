@@ -2,10 +2,43 @@
 
 Faire signer un même PDF par plusieurs personnes, à distance, et récupérer un seul fichier signé.
 
-- **Je signe** : le signataire écrit son nom, ouvre le PDF reçu, signe au doigt et renvoie son code de signature par message.
-- **Je rassemble** : l'organisateur charge le PDF, colle les codes reçus, place les signatures et télécharge un seul PDF avec une page récapitulative.
+- **Administrateur** (`/`) : dépose un PDF, obtient un lien, l'envoie. Voit les signatures arriver, les place dans le document s'il le souhaite et télécharge un seul PDF signé, avec une page récapitulative.
+- **Signataire** (`/s/<lien>`) : ouvre le lien, lit le document à l'écran, écrit son nom, signe au doigt et envoie. Rien à télécharger ni à enregistrer.
 
-Tout se passe dans le navigateur : ni le PDF ni les signatures ne sont envoyés à un serveur.
-Signature électronique simple, adaptée aux notes de service et accusés de lecture.
+Signature électronique simple : adaptée aux notes de service, procédures et accusés de lecture, pas aux contrats.
 
-Une seule page, `index.html`, à servir avec GitHub Pages.
+## Ce qu'il y a dedans
+
+- `server.js` : serveur Node sans dépendance. Les PDF et les signatures sont rangés dans un volume Docker (`/data`).
+- `public/` : la page, son style, son code, et les bibliothèques PDF (pdf.js, pdf-lib) embarquées.
+- `Dockerfile`, `docker-compose.yml`, `installer.sh` : installation sur le serveur.
+
+## Installation sur le serveur (Ubuntu + Docker)
+
+```sh
+git clone https://github.com/onizard/signezici.git
+cd signezici
+sh installer.sh
+```
+
+Le script demande le mot de passe administrateur, crée `.env` et lance l'appli sur `127.0.0.1:8090`.
+
+### Adresse publique (tunnel Cloudflare)
+
+1. Dans Cloudflare Zero Trust → Networks → Tunnels, créer un tunnel (ou un nom public sur un tunnel existant), par exemple `signezici.mondomaine.fr`.
+2. Avec un tunnel dédié : coller son jeton dans `.env` (`CF_TUNNEL_TOKEN=`), indiquer comme service `http://signezici:8080`, puis `sh installer.sh tunnel`.
+
+### Mise à jour
+
+```sh
+cd signezici && git pull && sh installer.sh
+```
+
+Les documents et signatures sont conservés (volume `signezici-data`).
+
+## À savoir
+
+- Toute personne qui possède le lien d'un document peut le lire et le signer : le lien est long et impossible à deviner, mais il ne faut l'envoyer qu'aux signataires.
+- Une personne qui signe deux fois sous le même nom remplace sa signature précédente.
+- « Clore les signatures » bloque les nouveaux envois ; « Supprimer ce document » efface le PDF et ses signatures du serveur.
+- Essai en local : `ADMIN_PASSWORD=unmotdepasse node server.js`, puis http://localhost:8080

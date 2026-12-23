@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1c8a4b">
+<title>Signez ici</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+<header>
+  <h1>Signez ici</h1>
+  <p id="subtitle">Chargement…</p>
+</header>
+
+<!-- ===== Signataire ===== -->
+<section class="view" id="v-client" hidden>
+  <div class="msg bad" id="c-err" hidden></div>
+  <div id="c-body" hidden>
+    <div class="step">
+      <h2><span class="n">1</span>Lisez le document</h2>
+      <div class="pages flow" id="c-pages"></div>
+      <div class="msg" id="c-load">Ouverture du document…</div>
+    </div>
+    <div class="step" id="c-sign">
+      <h2><span class="n">2</span>Signez</h2>
+      <label class="f" for="c-name">Prénom et nom</label>
+      <input type="text" id="c-name" maxlength="60" autocomplete="name" placeholder="Camille Durand">
+      <p class="hint">Signez au doigt ou à la souris dans le cadre blanc.</p>
+      <div class="pad"><canvas id="pad" aria-label="Zone de signature"></canvas></div>
+      <div class="row"><button class="btn small" id="pad-clear" type="button">Effacer et recommencer</button></div>
+      <p class="hint">En envoyant votre signature, vous confirmez avoir pris connaissance de ce document.</p>
+      <button class="btn primary" id="c-send" type="button">Signer et envoyer</button>
+      <div class="msg bad" id="c-send-err" hidden></div>
+    </div>
+    <div class="step done" id="c-done" hidden>
+      <h2>Signature envoyée</h2>
+      <p id="c-done-text"></p>
+      <p class="hint">Vous pouvez fermer cette page. Rien d'autre à faire.</p>
+      <div class="row"><button class="btn small" id="c-again" type="button">Une erreur ? Signer à nouveau</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== Administrateur : connexion ===== -->
+<section class="view" id="v-login" hidden>
+  <div class="step">
+    <h2>Espace administrateur</h2>
+    <label class="f" for="l-pass">Mot de passe</label>
+    <input type="password" id="l-pass" autocomplete="current-password">
+    <button class="btn primary" id="l-go" type="button">Entrer</button>
+    <div class="msg bad" id="l-err" hidden></div>
+  </div>
+</section>
+
+<!-- ===== Administrateur : liste ===== -->
+<section class="view" id="v-list" hidden>
+  <div class="step">
+    <h2>Nouveau document</h2>
+    <p class="hint">Choisissez le PDF à faire signer. Vous obtenez aussitôt le lien à envoyer.</p>
+    <div class="file btn primary"><span id="up-label">Choisir un PDF</span><input type="file" id="up-file" accept="application/pdf,.pdf"></div>
+    <div class="msg" id="up-msg" hidden></div>
+  </div>
+  <div class="step">
+    <h2>Mes documents</h2>
+    <p class="hint" id="list-empty">Aucun document pour l'instant.</p>
+    <ul class="docs" id="docs"></ul>
+  </div>
+  <div class="row"><button class="btn small" id="logout" type="button">Se déconnecter</button></div>
+</section>
+
+<!-- ===== Administrateur : un document ===== -->
+<section class="view" id="v-doc" hidden>
+  <div class="row"><button class="btn small" id="d-back" type="button">← Tous les documents</button></div>
+  <div class="step">
+    <h2><span class="n">1</span>Le lien à envoyer</h2>
+    <p class="docname" id="d-name"></p>
+    <label class="f" for="d-link">Lien de signature</label>
+    <input type="text" id="d-link" readonly>
+    <div class="row">
+      <button class="btn primary" id="d-copy" type="button">Copier le lien</button>
+      <button class="btn" id="d-share" type="button" hidden>Partager…</button>
+      <a class="btn" id="d-wa" href="https://wa.me/" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+    </div>
+    <div class="msg ok" id="d-copy-msg" hidden></div>
+    <p class="hint">Toute personne qui a ce lien peut lire le document et le signer. Envoyez-le seulement aux signataires.</p>
+  </div>
+  <div class="step">
+    <h2><span class="n">2</span>Les signatures reçues</h2>
+    <p class="summary" id="d-summary"></p>
+    <ul class="signers" id="signers"></ul>
+    <div class="row">
+      <button class="btn small" id="d-refresh" type="button">Actualiser</button>
+      <button class="btn small" id="d-close" type="button">Clore les signatures</button>
+    </div>
+  </div>
+  <div class="step">
+    <h2><span class="n">3</span>Placer les signatures</h2>
+    <p class="hint">Facultatif. Touchez « Placer » sur un signataire, puis l'endroit voulu dans le document. Toutes les signatures figurent de toute façon sur la page récapitulative ajoutée à la fin.</p>
+    <div class="msg" id="arm-msg" hidden></div>
+    <div class="size"><label for="sig-size">Taille</label><input type="range" id="sig-size" min="15" max="45" value="26"></div>
+    <div class="pages" id="d-pages"></div>
+    <div class="msg" id="d-load">Ouverture du document…</div>
+  </div>
+  <div class="step">
+    <h2><span class="n">4</span>Le PDF signé</h2>
+    <button class="btn primary" id="d-export" type="button" disabled>Télécharger le PDF signé</button>
+    <div class="msg" id="d-exp-msg" hidden></div>
+    <p class="hint">Signature électronique simple : adaptée aux accusés de lecture, notes de service et procédures internes. Pour un contrat ou un avenant, utilisez un service de signature certifié.</p>
+  </div>
+  <div class="row"><button class="btn small danger" id="d-delete" type="button">Supprimer ce document</button></div>
+</section>
+</main>
+<script src="/vendor/pdf.min.js"></script>
+<script src="/vendor/pdf-lib.min.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

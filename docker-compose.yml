@@ -1,0 +1,28 @@
+# Signez ici — sur le serveur (Ubuntu + Docker), comme CMP :
+# l'appli n'écoute que sur le serveur lui-même (127.0.0.1), l'adresse publique passe par un tunnel Cloudflare.
+services:
+  app:
+    build: .
+    container_name: signezici
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:${PORT_LOCAL:-8090}:8080"
+    volumes:
+      - signezici-data:/data
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: '3' }
+
+  # Tunnel Cloudflare dédié (facultatif) : docker compose --profile tunnel up -d
+  # Dans Cloudflare, le service du nom public est alors : http://signezici:8080
+  tunnel:
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:2024.10.0
+    container_name: signezici-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CF_TUNNEL_TOKEN}
+    depends_on: [app]
+
+volumes:
+  signezici-data:
