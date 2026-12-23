@@ -22,8 +22,8 @@ if (ADMIN.length < 8) {
 fs.mkdirSync(DOCS, { recursive: true });
 
 const STATIC = {
-  '/app.js': ['app.js', 'text/javascript; charset=utf-8', 'no-cache'],
-  '/app.css': ['app.css', 'text/css; charset=utf-8', 'no-cache'],
+  '/app.js': ['app.js', 'text/javascript; charset=utf-8', 'public, max-age=31536000, immutable'],
+  '/app.css': ['app.css', 'text/css; charset=utf-8', 'public, max-age=31536000, immutable'],
   '/vendor/pdf.min.js': ['vendor/pdf.min.js', 'text/javascript; charset=utf-8', 'public, max-age=604800'],
   '/vendor/pdf.worker.min.js': ['vendor/pdf.worker.min.js', 'text/javascript; charset=utf-8', 'public, max-age=604800'],
   '/vendor/pdf-lib.min.js': ['vendor/pdf-lib.min.js', 'text/javascript; charset=utf-8', 'public, max-age=604800'],
@@ -35,6 +35,14 @@ const BASE_HEADERS = {
   'X-Frame-Options': 'DENY',
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 };
+
+// Chaque fichier de l'appli est appelé avec son empreinte (?v=…) : après une mise à jour, le navigateur
+// et Cloudflare demandent forcément la nouvelle version au lieu de resservir l'ancienne.
+const INDEX_HTML = fs.readFileSync(path.join(PUB, 'index.html'), 'utf8').replace(/(href|src)="(\/[\w./-]+\.(?:js|css))"/g, (all, attr, file) => {
+  if (!STATIC[file]) return all;
+  const v = crypto.createHash('sha256').update(fs.readFileSync(path.join(PUB, STATIC[file][0]))).digest('hex').slice(0, 12);
+  return attr + '="' + file + '?v=' + v + '"';
+});
 
 /* ---------- utilitaires ---------- */
 function send(res, code, body, headers) {
@@ -162,7 +170,7 @@ async function route(req, res) {
   const p = url.pathname, M = req.method;
 
   if (M === 'GET' && (p === '/' || p === '/admin' || /^\/s\/[\w-]+$/.test(p))) {
-    return send(res, 200, await fsp.readFile(path.join(PUB, 'index.html')), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+    return send(res, 200, INDEX_HTML, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   }
   if (M === 'GET' && STATIC[p]) {
     const [file, type, cache] = STATIC[p];

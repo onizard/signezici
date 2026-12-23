@@ -5,7 +5,7 @@
 const $ = id => document.getElementById(id);
 const SVGNS = "http://www.w3.org/2000/svg";
 const SIG_W = 1000, SIG_H = 400, INK = "#2b2f33";
-const APP_VERSION = "v5 · cases à la main";
+const APP_VERSION = "v6";
 pdfjsLib.GlobalWorkerOptions.workerSrc = "/vendor/pdf.worker.min.js";
 
 function show(el, on) { el.hidden = !on; }
