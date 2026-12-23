@@ -21,5 +21,5 @@ else
   docker compose up -d --build
 fi
 sleep 3
-PORT=$(grep '^PORT_LOCAL=' .env | cut -d= -f2); PORT=${PORT:-8090}
+PORT=$(grep '^PORT_LOCAL=' .env | cut -d= -f2); PORT=${PORT:-18090}
 if curl -fsS "http://127.0.0.1:$PORT/api/health" >/dev/null; then echo "C'est fait : Signez ici tourne sur http://127.0.0.1:$PORT"; else echo "L'appli ne répond pas. Regardez : docker logs signezici"; exit 1; fi

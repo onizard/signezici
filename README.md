@@ -21,7 +21,7 @@ cd signezici
 sh installer.sh
 ```
 
-Le script demande le mot de passe administrateur, crée `.env` et lance l'appli sur `127.0.0.1:8090`.
+Le script demande le mot de passe administrateur, crée `.env` et lance l'appli sur `127.0.0.1:18090`.
 
 ### Adresse publique (tunnel Cloudflare)
 
