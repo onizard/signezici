@@ -137,7 +137,29 @@ function cleanPlace(p) {
   if (!(page >= 0 && page < 5000) || !Number.isFinite(u) || !Number.isFinite(v)) return undefined;
   return { page, u: Math.max(-1, Math.min(2, u)), v: Math.max(-1, Math.min(2, v)) };
 }
-const summary = m => ({ id: m.id, name: m.name, size: m.size, createdAt: m.createdAt, closed: !!m.closed, count: m.signatures.length });
+function cleanRect(r) {
+  if (!r || typeof r !== 'object') return null;
+  const o = {};
+  for (const k of ['u', 'v', 'w', 'h']) { const n = Number(r[k]); if (!Number.isFinite(n) || n < 0 || n > 1) return null; o[k] = n; }
+  return o.w > 0.002 && o.h > 0.002 ? o : null;
+}
+function cleanSlots(input) {
+  if (!Array.isArray(input)) return null;
+  const out = [];
+  for (const s of input.slice(0, 300)) {
+    const name = cleanName(s && s.name, 80), sig = cleanRect(s && s.sig), page = Math.floor(Number(s && s.page));
+    if (!name || !sig || !(page >= 0 && page < 5000)) continue;
+    out.push({ id: crypto.randomBytes(6).toString('base64url'), name, page, sig, date: cleanRect(s.date) });
+  }
+  return out;
+}
+function todayParis() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()); }
+function cleanDate(d) {
+  const today = todayParis();
+  if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) return today;
+  return d > today || d < '2000-01-01' ? today : d;
+}
+const summary = m => ({ id: m.id, name: m.name, size: m.size, createdAt: m.createdAt, closed: !!m.closed, count: m.signatures.length, slots: (m.slots || []).length });
 
 /* ---------- routes ---------- */
 async function route(req, res) {
@@ -167,7 +189,8 @@ async function route(req, res) {
   let m;
   if ((m = /^\/api\/docs\/([\w-]+)$/.exec(p)) && M === 'GET') {
     const meta = await loadMeta(m[1]);
-    return json(res, 200, { name: meta.name, size: meta.size, createdAt: meta.createdAt, closed: !!meta.closed });
+    const slots = (meta.slots || []).map(s => ({ id: s.id, name: s.name, page: s.page, sig: s.sig, date: s.date, signed: meta.signatures.some(x => x.slotId === s.id) }));
+    return json(res, 200, { name: meta.name, size: meta.size, createdAt: meta.createdAt, closed: !!meta.closed, slots, today: todayParis() });
   }
   if ((m = /^\/api\/docs\/([\w-]+)\/pdf$/.exec(p)) && M === 'GET') {
     await loadMeta(m[1]);
@@ -177,18 +200,27 @@ async function route(req, res) {
   if ((m = /^\/api\/docs\/([\w-]+)\/sign$/.exec(p)) && M === 'POST') {
     if (limited('sign:' + clientIp(req), 40, 10 * 60e3)) throw fail(429, 'Trop d\'envois. Réessayez dans quelques minutes.');
     const b = await readJson(req, 300 * 1024);
-    const name = cleanName(b.name, 60), strokes = cleanStrokes(b.strokes);
-    if (!name) throw fail(400, 'Indiquez votre prénom et votre nom.');
+    const strokes = cleanStrokes(b.strokes), date = cleanDate(b.date);
+    let name = cleanName(b.name, 60);
     if (!strokes) throw fail(400, 'La signature est vide.');
     const t = await withDoc(m[1], async () => {
       const meta = await loadMeta(m[1]);
       if (meta.closed) throw fail(403, 'Ce document n\'est plus ouvert à la signature.');
-      const now = Date.now();
-      const i = meta.signatures.findIndex(s => s.name.toLowerCase() === name.toLowerCase());
-      if (i >= 0) Object.assign(meta.signatures[i], { name, t: now, strokes });
+      const now = Date.now(), slots = meta.slots || [];
+      let i, slotId = null;
+      if (slots.length) {                      // document à cases : le signataire se désigne dans la liste
+        const slot = slots.find(x => x.id === b.slotId);
+        if (!slot) throw fail(400, 'Choisissez votre nom dans la liste.');
+        name = slot.name; slotId = slot.id;
+        i = meta.signatures.findIndex(x => x.slotId === slotId);
+      } else {
+        if (!name) throw fail(400, 'Indiquez votre prénom et votre nom.');
+        i = meta.signatures.findIndex(x => x.name.toLowerCase() === name.toLowerCase());
+      }
+      if (i >= 0) Object.assign(meta.signatures[i], { name, t: now, strokes, date, slotId });
       else {
         if (meta.signatures.length >= 300) throw fail(403, 'Nombre maximal de signatures atteint.');
-        meta.signatures.push({ id: crypto.randomBytes(8).toString('base64url'), name, t: now, strokes, place: null });
+        meta.signatures.push({ id: crypto.randomBytes(8).toString('base64url'), name, t: now, strokes, date, slotId, place: null });
       }
       await saveMeta(meta);
       return now;
@@ -229,6 +261,21 @@ async function route(req, res) {
       await withDoc(m[1], async () => { await loadMeta(m[1]); await fsp.rm(dirOf(m[1]), { recursive: true, force: true }); });
       return json(res, 200, { ok: true });
     }
+  }
+  if ((m = /^\/api\/admin\/docs\/([\w-]+)\/slots$/.exec(p)) && M === 'PUT') {
+    const b = await readJson(req, 200 * 1024), slots = cleanSlots(b.slots);
+    if (!slots) throw fail(400, 'Cases illisibles.');
+    const meta = await withDoc(m[1], async () => {
+      const x = await loadMeta(m[1]);
+      const oldName = new Map((x.slots || []).map(o => [o.id, o.name.toLowerCase()]));
+      for (const sg of x.signatures) {         // une signature déjà reçue suit son nom
+        const nm = sg.slotId ? oldName.get(sg.slotId) : null;
+        const ns = nm ? slots.find(o => o.name.toLowerCase() === nm) : null;
+        sg.slotId = ns ? ns.id : null;
+      }
+      x.slots = slots; x.analyzed = true; await saveMeta(x); return x;
+    });
+    return json(res, 200, meta);
   }
   if ((m = /^\/api\/admin\/docs\/([\w-]+)\/signatures\/([\w-]+)$/.exec(p))) {
     if (M === 'PATCH') {

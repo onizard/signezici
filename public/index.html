@@ -26,8 +26,18 @@
     </div>
     <div class="step" id="c-sign">
       <h2><span class="n">2</span>Signez</h2>
-      <label class="f" for="c-name">Prénom et nom</label>
-      <input type="text" id="c-name" maxlength="60" autocomplete="name" placeholder="Camille Durand">
+      <div class="field" id="c-who" hidden>
+        <label class="f" for="c-slot">Qui êtes-vous ?</label>
+        <select id="c-slot"></select>
+      </div>
+      <div class="field" id="c-free">
+        <label class="f" for="c-name">Prénom et nom</label>
+        <input type="text" id="c-name" maxlength="60" autocomplete="name" placeholder="Camille Durand">
+      </div>
+      <div class="field" id="c-date-box" hidden>
+        <label class="f" for="c-date">Date</label>
+        <input type="date" id="c-date">
+      </div>
       <p class="hint">Signez au doigt ou à la souris dans le cadre blanc.</p>
       <div class="pad"><canvas id="pad" aria-label="Zone de signature"></canvas></div>
       <div class="row"><button class="btn small" id="pad-clear" type="button">Effacer et recommencer</button></div>
@@ -89,16 +99,21 @@
   </div>
   <div class="step">
     <h2><span class="n">2</span>Les signatures reçues</h2>
+    <div class="msg" id="d-slots-msg" hidden></div>
     <p class="summary" id="d-summary"></p>
     <ul class="signers" id="signers"></ul>
     <div class="row">
       <button class="btn small" id="d-refresh" type="button">Actualiser</button>
       <button class="btn small" id="d-close" type="button">Clore les signatures</button>
     </div>
+    <div class="row">
+      <button class="btn small" id="d-reanalyze" type="button">Refaire la reconnaissance des cases</button>
+      <button class="btn small" id="d-noslots" type="button" hidden>Ne pas utiliser les cases</button>
+    </div>
   </div>
   <div class="step">
     <h2><span class="n">3</span>Placer les signatures</h2>
-    <p class="hint">Facultatif. Touchez « Placer » sur un signataire, puis l'endroit voulu dans le document. Toutes les signatures figurent de toute façon sur la page récapitulative ajoutée à la fin.</p>
+    <p class="hint" id="d-place-hint"></p>
     <div class="msg" id="arm-msg" hidden></div>
     <div class="size"><label for="sig-size">Taille</label><input type="range" id="sig-size" min="15" max="45" value="26"></div>
     <div class="pages" id="d-pages"></div>
@@ -106,6 +121,7 @@
   </div>
   <div class="step">
     <h2><span class="n">4</span>Le PDF signé</h2>
+    <label class="check"><input type="checkbox" id="d-recap"> Ajouter une page récapitulative à la fin</label>
     <button class="btn primary" id="d-export" type="button" disabled>Télécharger le PDF signé</button>
     <div class="msg" id="d-exp-msg" hidden></div>
     <p class="hint">Signature électronique simple : adaptée aux accusés de lecture, notes de service et procédures internes. Pour un contrat ou un avenant, utilisez un service de signature certifié.</p>
