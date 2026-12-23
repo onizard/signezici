@@ -7,6 +7,8 @@ Faire signer un même PDF par plusieurs personnes, à distance, et récupérer u
 
 **Listes d'émargement** : si le PDF contient un tableau avec une colonne de noms et une colonne « Signature » (et éventuellement « Date »), les cases sont reconnues au dépôt. Chaque signataire choisit son nom dans la liste ; sa signature et la date du jour vont directement dans sa ligne.
 
+Si la reconnaissance automatique ne trouve rien, « Indiquer les cases à la main » : on touche la case Signature puis la case Date de la première personne, et l'appli suit le quadrillage pour les lignes suivantes.
+
 Signature électronique simple : adaptée aux notes de service, procédures et accusés de lecture, pas aux contrats.
 
 ## Ce qu'il y a dedans

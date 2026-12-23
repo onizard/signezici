@@ -107,6 +107,7 @@
     </div>
     <div class="row">
       <button class="btn small" id="d-reanalyze" type="button">Refaire la reconnaissance des cases</button>
+      <button class="btn small" id="d-manual" type="button">Indiquer les cases à la main</button>
       <button class="btn small" id="d-noslots" type="button" hidden>Ne pas utiliser les cases</button>
     </div>
   </div>
@@ -114,6 +115,15 @@
     <h2><span class="n">3</span>Placer les signatures</h2>
     <p class="hint" id="d-place-hint"></p>
     <div class="msg" id="arm-msg" hidden></div>
+    <div class="manual" id="manual-box" hidden>
+      <div class="msg ok" id="manual-msg"></div>
+      <ul class="mrows" id="manual-rows"></ul>
+      <div class="row">
+        <button class="btn small" id="manual-skip" type="button" hidden>Pas de case date</button>
+        <button class="btn small primary" id="manual-save" type="button" hidden>Enregistrer</button>
+        <button class="btn small" id="manual-cancel" type="button">Annuler</button>
+      </div>
+    </div>
     <div class="size"><label for="sig-size">Taille</label><input type="range" id="sig-size" min="15" max="45" value="26"></div>
     <div class="pages" id="d-pages"></div>
     <div class="msg" id="d-load">Ouverture du document…</div>
@@ -127,6 +137,7 @@
   </div>
   <div class="row"><button class="btn small danger" id="d-delete" type="button">Supprimer ce document</button></div>
 </section>
+<footer class="hint" id="ver" hidden></footer>
 </main>
 <script src="/vendor/pdf.min.js"></script>
 <script src="/vendor/pdf-lib.min.js"></script>

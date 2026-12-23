@@ -5,6 +5,7 @@
 const $ = id => document.getElementById(id);
 const SVGNS = "http://www.w3.org/2000/svg";
 const SIG_W = 1000, SIG_H = 400, INK = "#2b2f33";
+const APP_VERSION = "v5 · cases à la main";
 pdfjsLib.GlobalWorkerOptions.workerSrc = "/vendor/pdf.worker.min.js";
 
 function show(el, on) { el.hidden = !on; }
@@ -133,16 +134,29 @@ function clearCells(pages) { for (const pg of pages) pg.el.querySelectorAll(".ce
 const norm = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 const RE_SIG = /(signature|emargement|signez ici|visa)/, RE_DATE = /^date\b/;
 const RE_NAME = /(salarie|nom|prenom|collaborat|employe|participant|stagiaire|beneficiaire|personne|agent|membre)/;
+const RS = 3;                                   // échelle de lecture de l'image de la page
+function pageItems(page) {                      // textes de la page, en points, origine en haut à gauche
+  const vp1 = page.getViewport({ scale: 1 });
+  return page.getTextContent().then(tc => tc.items.filter(i => i.str && i.str.trim()).map(i => {
+    const t = pdfjsLib.Util.transform(vp1.transform, i.transform), h = Math.hypot(t[2], t[3]) || i.height || 10;
+    return { s: i.str.trim(), n: norm(i.str), y: t[5], h, cx: t[4] + i.width / 2, cy: t[5] - h * 0.35, x: t[4] };
+  }));
+}
+async function rasterize(page) {                // image de la page : dark(x, y) dit si un pixel est sombre (trait, texte, fond gris foncé)
+  const vp = page.getViewport({ scale: RS }), cv = document.createElement("canvas");
+  const W = cv.width = Math.round(vp.width), H = cv.height = Math.round(vp.height);
+  const ctx = cv.getContext("2d", { willReadFrequently: true });
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  const px = ctx.getImageData(0, 0, W, H).data;
+  return { W, H, dark: (x, y) => { const i = (y * W + x) * 4; return px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11 < 190; } };
+}
 async function analyzePdf(bytes) {
   const pdf = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
-  const slots = [], S = 2;
+  const slots = [], S = RS;
   for (let n = 1; n <= pdf.numPages && n <= 40; n++) {
-    const page = await pdf.getPage(n), vp1 = page.getViewport({ scale: 1 });
-    const tc = await page.getTextContent();
-    const items = tc.items.filter(i => i.str && i.str.trim()).map(i => {
-      const t = pdfjsLib.Util.transform(vp1.transform, i.transform), h = Math.hypot(t[2], t[3]) || i.height || 10;
-      return { s: i.str.trim(), n: norm(i.str), y: t[5], h, cx: t[4] + i.width / 2, cy: t[5] - h * 0.35, x: t[4] };
-    });
+    const page = await pdf.getPage(n);
+    const items = await pageItems(page);
     let head = null;
     for (const it of items) {
       if (!RE_SIG.test(it.n) || it.n.length > 40) continue;
@@ -154,13 +168,7 @@ async function analyzePdf(bytes) {
     }
     if (!head) continue;
 
-    const vp = page.getViewport({ scale: S }), cv = document.createElement("canvas");
-    const W = cv.width = Math.round(vp.width), H = cv.height = Math.round(vp.height);
-    const ctx = cv.getContext("2d", { willReadFrequently: true });
-    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
-    await page.render({ canvasContext: ctx, viewport: vp }).promise;
-    const px = ctx.getImageData(0, 0, W, H).data;
-    const dark = (x, y) => { const i = (y * W + x) * 4; return px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11 < 150; };
+    const R = await rasterize(page), W = R.W, H = R.H, dark = R.dark;
 
     // traits horizontaux : rangées de pixels portant un long trait sombre passant sous l'en-tête « signature »
     const sx = Math.round(head.sig.cx * S), bands = [];
@@ -321,7 +329,7 @@ async function login() {
 $("logout").onclick = () => { token = ""; store("signezici:token", null); view("login"); };
 
 async function openList() {
-  stopPoll(); doc = null; docBytes = null;
+  stopPoll(); doc = null; docBytes = null; manual = null; show($("manual-box"), false);
   $("subtitle").textContent = "Espace administrateur"; document.title = "Signez ici";
   history.replaceState(null, "", "/");
   view("list");
@@ -349,7 +357,7 @@ $("up-file").addEventListener("change", async e => {
 
 const linkOf = id => location.origin + "/s/" + id;
 async function openDoc(id) {
-  stopPoll(); armedId = null; docBytes = null; docPages = [];
+  stopPoll(); armedId = null; docBytes = null; docPages = []; manual = null; show($("manual-box"), false);
   try { doc = await api("/api/admin/docs/" + id, { admin: true }); } catch (e) { if (e.status === 404) openList(); return; }
   view("doc");
   history.replaceState(null, "", "/#" + id);
@@ -385,9 +393,120 @@ async function runAnalysis() {
   await saveSlots(slots);
 }
 $("d-reanalyze").onclick = runAnalysis;
+
+/* ---------- cases indiquées à la main ----------
+   L'administrateur touche la case Signature de la première personne, puis sa case Date.
+   L'appli suit le quadrillage vers le bas pour trouver les autres lignes et propose les noms lus sur chaque ligne. */
+let manual = null, rasterCache = null;
+async function pageData(index) {
+  if (rasterCache && rasterCache.doc === doc.id && rasterCache.index === index) return rasterCache;
+  const pdf = await pdfjsLib.getDocument({ data: docBytes.slice(), isEvalSupported: false }).promise;
+  const page = await pdf.getPage(index + 1);
+  rasterCache = { doc: doc.id, index, R: await rasterize(page), items: await pageItems(page) };
+  return rasterCache;
+}
+function cellAt(R, x, y) {                      // case vide autour d'un point : on avance jusqu'aux traits
+  x = Math.round(x); y = Math.round(y);
+  if (x < 1 || y < 1 || x >= R.W - 1 || y >= R.H - 1 || R.dark(x, y)) return null;
+  const span = (cx, cy) => {
+    let l = cx; while (l > 0 && !R.dark(l, cy)) l--;
+    let r = cx; while (r < R.W - 1 && !R.dark(r, cy)) r++;
+    let t = cy; while (t > 0 && !R.dark(cx, t)) t--;
+    let b = cy; while (b < R.H - 1 && !R.dark(cx, b)) b++;
+    return (l <= 0 || r >= R.W - 1 || t <= 0 || b >= R.H - 1) ? null : { x0: l + 1, x1: r - 1, y0: t + 1, y1: b - 1 };
+  };
+  const c = span(x, y); if (!c) return null;
+  return span(Math.round((c.x0 + c.x1) / 2), Math.round((c.y0 + c.y1) / 2)) || c;
+}
+function rowsBelow(R, cell) {                   // mêmes cases, ligne après ligne, tant que le quadrillage continue
+  const rows = [cell], xm = Math.round((cell.x0 + cell.x1) / 2), h0 = cell.y1 - cell.y0;
+  let cur = cell;
+  for (let k = 0; k < 300; k++) {
+    let y = cur.y1 + 1; while (y < R.H - 1 && R.dark(xm, y)) y++;
+    if (y >= R.H - 1) break;
+    let b = y; while (b < R.H - 1 && !R.dark(xm, b)) b++;
+    if (b >= R.H - 1) break;
+    const h = b - 1 - y; if (h < h0 * 0.4 || h > h0 * 2.5) break;
+    const ym = Math.round((y + b) / 2);
+    let l = xm; while (l > 0 && !R.dark(l, ym)) l--;
+    let r = xm; while (r < R.W - 1 && !R.dark(r, ym)) r++;
+    if (Math.abs(l + 1 - cell.x0) > 8 || Math.abs(r - 1 - cell.x1) > 8) break;
+    cur = { x0: cell.x0, x1: cell.x1, y0: y, y1: b - 1 }; rows.push(cur);
+  }
+  return rows;
+}
+const fracRect = (R, c) => ({ u: (c.x0 + 3) / R.W, v: (c.y0 + 3) / R.H, w: Math.max(4, c.x1 - c.x0 - 6) / R.W, h: Math.max(4, c.y1 - c.y0 - 6) / R.H });
+function looseCell(R, x, y) { const w = R.W * 0.18, h = R.H * 0.028; return { x0: Math.max(1, x - w / 2), x1: Math.min(R.W - 2, x + w / 2), y0: Math.max(1, y - h / 2), y1: Math.min(R.H - 2, y + h / 2), loose: true }; }
+function manualStart() {
+  if (!docBytes) return;
+  armedId = null; manual = { step: "sig" };
+  show($("manual-box"), true); manualRender();
+  $("manual-box").scrollIntoView({ block: "start", behavior: "smooth" });
+}
+function manualStop() { manual = null; show($("manual-box"), false); $("d-pages").classList.remove("picking"); renderPlacements(); }
+function manualRender() {
+  if (!manual) return;
+  const ul = $("manual-rows"); ul.textContent = "";
+  $("d-pages").classList.toggle("picking", manual.step !== "review");
+  show($("manual-skip"), manual.step === "date"); show($("manual-save"), manual.step === "review");
+  if (manual.step === "sig") setMsg($("manual-msg"), "Étape 1 sur 2. Dans le document ci-dessous, touchez la case Signature de la première personne.", "ok");
+  else if (manual.step === "date") setMsg($("manual-msg"), "Étape 2 sur 2. Touchez maintenant la case Date de cette même personne.", "ok");
+  else {
+    const n = manual.rows.length;
+    setMsg($("manual-msg"), n + (n > 1 ? " lignes trouvées" : " ligne trouvée") + ". Vérifiez ou corrigez les noms, retirez les lignes en trop, puis enregistrez.", "ok");
+    manual.rows.forEach((row, k) => {
+      const li = document.createElement("li"), inp = document.createElement("input");
+      inp.type = "text"; inp.id = "mrow-" + k; inp.maxLength = 80; inp.value = row.name; inp.placeholder = "Prénom et nom";
+      inp.setAttribute("aria-label", "Nom du signataire " + (k + 1));
+      inp.addEventListener("input", () => { row.name = inp.value; });
+      const x = document.createElement("button"); x.type = "button"; x.className = "btn small"; x.textContent = "Retirer";
+      x.onclick = () => { manual.rows.splice(k, 1); manualRender(); };
+      li.append(inp, x); ul.appendChild(li);
+    });
+  }
+  renderPlacements();
+}
+async function manualTap(index, u, v) {
+  const D = await pageData(index), R = D.R; if (!manual) return;
+  const x = u * R.W, y = v * R.H;
+  if (manual.step === "sig") {
+    manual.page = index; manual.sig = cellAt(R, x, y) || looseCell(R, x, y); manual.step = "date";
+    return manualRender();
+  }
+  if (manual.step === "date") {
+    if (index !== manual.page) return;
+    manual.date = cellAt(R, x, y) || looseCell(R, x, y);
+    return manualBuild();
+  }
+}
+async function manualBuild() {
+  const D = await pageData(manual.page), R = D.R, sig = manual.sig, date = manual.date || null;
+  const cells = sig.loose ? [sig] : rowsBelow(R, sig);
+  manual.rows = [];
+  for (const c of cells) {
+    const inCol = (o, col) => col && o.cx * RS > col.x0 - 2 && o.cx * RS < col.x1 + 2;
+    const name = D.items.filter(o => o.cy * RS > c.y0 && o.cy * RS < c.y1 && !inCol(o, sig) && !inCol(o, date) && !/^[\d\s./-]+$/.test(o.s))
+      .sort((a, b) => a.x - b.x).map(o => o.s).join(" ").trim();
+    if (!name && cells.length > 1) continue;
+    const drow = date ? (c === sig ? date : { x0: date.x0, x1: date.x1, y0: c.y0, y1: c.y1 }) : null;
+    manual.rows.push({ name, page: manual.page, sig: fracRect(R, c), date: drow ? fracRect(R, drow) : null });
+  }
+  manual.step = "review"; manualRender();
+}
+$("d-manual").onclick = manualStart;
+$("manual-cancel").onclick = manualStop;
+$("manual-skip").onclick = () => { if (manual && manual.step === "date") { manual.date = null; manualBuild(); } };
+$("manual-save").onclick = async () => {
+  const rows = manual.rows.map(r => ({ name: r.name.trim(), page: r.page, sig: r.sig, date: r.date })).filter(r => r.name);
+  if (!rows.length) { setMsg($("manual-msg"), "Écrivez au moins un nom avant d'enregistrer.", "bad"); return; }
+  const keep = (doc.slots || []).filter(sl => sl.page !== manual.page || !rows.some(r => r.name.toLowerCase() === sl.name.toLowerCase()));
+  const other = keep.filter(sl => sl.page !== manual.page);
+  manualStop();
+  await saveSlots(other.concat(rows));
+};
 $("d-noslots").onclick = () => saveSlots([]);
 async function refreshDoc() {
-  if (!doc || armedId) return;
+  if (!doc || armedId || manual) return;
   try { const fresh = await api("/api/admin/docs/" + doc.id, { admin: true }); if (doc && fresh.id === doc.id) { doc = fresh; renderDoc(); } } catch (e) {}
 }
 $("d-refresh").onclick = refreshDoc;
@@ -420,6 +539,7 @@ async function setPlace(s, place) {
   try { await api("/api/admin/docs/" + doc.id + "/signatures/" + s.id, { method: "PATCH", admin: true, body: { place } }); } catch (e) {}
 }
 function onPageTap(page, u, v) {
+  if (manual) { if (manual.step !== "review") manualTap(page, u, v); return; }
   const s = doc && doc.signatures.find(x => x.id === armedId); if (!s) return;
   const w = sizeFrac(), h = w * (SIG_H / SIG_W) * docPages[page].ratio;
   armedId = null; setPlace(s, { page, u: u - w / 2, v: v - h / 2 });
@@ -508,6 +628,11 @@ function renderPlacements() {
     d.appendChild(sigSvg(s.strokes));
     const lab = document.createElement("span"); lab.textContent = s.name; d.appendChild(lab);
     pg.el.appendChild(d);
+  }
+  if (manual && rasterCache && manual.page !== undefined && docPages[manual.page]) {
+    const pg = docPages[manual.page], R = rasterCache.R;
+    if (manual.step === "review") for (const r of manual.rows) { addCell(pg, r.sig, "pick"); if (r.date) addCell(pg, r.date, "pick"); }
+    else if (manual.sig) addCell(pg, fracRect(R, manual.sig), "pick");
   }
   const armed = doc.signatures.find(s => s.id === armedId);
   $("d-pages").classList.toggle("armed", !!armed);
@@ -617,6 +742,7 @@ $("d-export").onclick = async () => {
   const m = /^\/s\/([\w-]+)$/.exec(location.pathname);
   if (m) return startClient(m[1]);
   $("subtitle").textContent = "Espace administrateur";
+  $("ver").textContent = "Signez ici · " + APP_VERSION; show($("ver"), true);
   if (!token) return view("login");
   const id = location.hash.slice(1);
   if (/^[\w-]{16,40}$/.test(id)) openDoc(id); else openList();
