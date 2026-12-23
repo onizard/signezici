@@ -5,7 +5,7 @@
 const $ = id => document.getElementById(id);
 const SVGNS = "http://www.w3.org/2000/svg";
 const SIG_W = 1000, SIG_H = 400, INK = "#2b2f33";
-const APP_VERSION = "v10";
+const APP_VERSION = "v11";
 const MODE_LABEL = { sign: "à signer", paraphe: "à parapher", both: "à parapher et à signer" };
 const inkOf = s => s.strokes || s.initials || [];
 const verbOf = s => s.strokes && s.initials ? "Paraphé et signé" : s.initials ? "Paraphé" : "Signé";
@@ -49,6 +49,26 @@ function layoutPages(container) {
   const H = Math.min(cw / pages[0].ratio, window.innerHeight * 0.78);
   container.style.height = Math.round(H) + "px";
   for (const p of pages) p.el.style.width = Math.floor(Math.min(cw, H * p.ratio)) + "px";
+  container.classList.toggle("chain", pages.length > 1);
+  chainScroll(container);
+}
+// Arrivé à la dernière page (ou revenu à la première), le même geste continue en faisant défiler l'application.
+function chainScroll(c) {
+  if (c._chain) return; c._chain = true;
+  let y = 0, v = 0, t = 0, raf = 0;
+  const live = () => c.classList.contains("chain") && c.scrollHeight > c.clientHeight + 2;
+  const atEnd = down => down ? c.scrollTop + c.clientHeight >= c.scrollHeight - 2 : c.scrollTop <= 1;
+  c.addEventListener("touchstart", e => { cancelAnimationFrame(raf); y = e.touches[0].clientY; v = 0; t = e.timeStamp; }, { passive: true });
+  c.addEventListener("touchmove", e => {
+    const ny = e.touches[0].clientY, d = y - ny, dt = Math.max(1, e.timeStamp - t);
+    y = ny; t = e.timeStamp;
+    if (live() && d && atEnd(d > 0)) { window.scrollBy(0, d); v = d / dt; } else v = 0;
+  }, { passive: true });
+  c.addEventListener("touchend", () => {            // petit élan après le lâcher
+    const step = () => { if (Math.abs(v) < 0.03) return; window.scrollBy(0, v * 16); v *= 0.93; raf = requestAnimationFrame(step); };
+    step();
+  }, { passive: true });
+  c.addEventListener("wheel", e => { if (live() && e.deltaY && atEnd(e.deltaY > 0)) window.scrollBy(0, e.deltaY); }, { passive: true });
 }
 addEventListener("resize", () => { for (const id of ["c-pages", "d-pages"]) layoutPages($(id)); });
 function showPage(container, index) {            // amène une page dans le cadre
