@@ -154,11 +154,6 @@ function cleanSlots(input) {
   return out;
 }
 function todayParis() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()); }
-function cleanDate(d) {
-  const today = todayParis();
-  if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) return today;
-  return d > today || d < '2000-01-01' ? today : d;
-}
 const summary = m => ({ id: m.id, name: m.name, size: m.size, createdAt: m.createdAt, closed: !!m.closed, count: m.signatures.length, slots: (m.slots || []).length });
 
 /* ---------- routes ---------- */
@@ -200,7 +195,7 @@ async function route(req, res) {
   if ((m = /^\/api\/docs\/([\w-]+)\/sign$/.exec(p)) && M === 'POST') {
     if (limited('sign:' + clientIp(req), 40, 10 * 60e3)) throw fail(429, 'Trop d\'envois. Réessayez dans quelques minutes.');
     const b = await readJson(req, 300 * 1024);
-    const strokes = cleanStrokes(b.strokes), date = cleanDate(b.date);
+    const strokes = cleanStrokes(b.strokes), date = todayParis();   // la date est toujours celle du jour de la signature
     let name = cleanName(b.name, 60);
     if (!strokes) throw fail(400, 'La signature est vide.');
     const t = await withDoc(m[1], async () => {

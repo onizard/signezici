@@ -270,7 +270,7 @@ async function startClient(id) {
     const first = document.createElement("option"); first.value = ""; first.textContent = "Choisissez votre nom…"; sel.appendChild(first);
     for (const sl of clientSlots) { const o = document.createElement("option"); o.value = sl.id; o.textContent = sl.name + (sl.signed ? " (déjà signé)" : ""); sel.appendChild(o); }
     const mine = store("signezici:slot:" + id); if (mine && clientSlots.some(x => x.id === mine)) sel.value = mine;
-    if (clientSlots.some(x => x.date)) { show($("c-date-box"), true); $("c-date").value = clientToday; $("c-date").max = clientToday; }
+    if (clientSlots.some(x => x.date)) { show($("c-date-box"), true); $("c-date-text").textContent = "Date inscrite automatiquement : " + frDate(clientToday) + "."; }
   }
   try { clientPages = await renderPdf(await fetchPdf(id), $("c-pages")); show($("c-load"), false); highlightMine(); }
   catch (e) { setMsg($("c-load"), "Le document ne s'affiche pas. Rechargez la page ; si le problème continue, prévenez l'expéditeur.", "bad"); }
@@ -280,10 +280,9 @@ function highlightMine() {          // montre au signataire sa ligne dans le doc
   const sl = clientSlots.find(x => x.id === $("c-slot").value); if (!sl) return;
   const pg = clientPages[sl.page]; if (!pg) return;
   addCell(pg, sl.sig, "me");
-  if (sl.date) addCell(pg, sl.date, "me", dateCellSvg(frDate($("c-date").value || clientToday), sl.date.w * pg.wPt, sl.date.h * pg.hPt));
+  if (sl.date) addCell(pg, sl.date, "me", dateCellSvg(frDate(clientToday), sl.date.w * pg.wPt, sl.date.h * pg.hPt));
 }
 $("c-slot").addEventListener("change", () => { store("signezici:slot:" + clientId, $("c-slot").value || null); highlightMine(); });
-$("c-date").addEventListener("change", highlightMine);
 $("c-send").onclick = async () => {
   const useSlots = clientSlots.length > 0;
   const name = $("c-name").value.trim(), slotId = $("c-slot").value;
@@ -293,7 +292,7 @@ $("c-send").onclick = async () => {
   if (strokes.reduce((n, s) => n + s.length / 2, 0) < 6) { setMsg($("c-send-err"), "Signez dans le cadre blanc.", "bad"); return; }
   const btn = $("c-send"); btn.disabled = true; btn.textContent = "Envoi…";
   try {
-    const r = await api("/api/docs/" + clientId + "/sign", { method: "POST", body: useSlots ? { slotId, strokes, date: $("c-date").value || clientToday } : { name, strokes, date: clientToday } });
+    const r = await api("/api/docs/" + clientId + "/sign", { method: "POST", body: useSlots ? { slotId, strokes } : { name, strokes } });
     const info = { name: r.name, t: r.t };
     store("signezici:signed:" + clientId, info); if (!useSlots) store("signezici:name", r.name);
     showDone(info); $("c-done").scrollIntoView({ block: "center" });
