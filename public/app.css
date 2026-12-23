@@ -92,3 +92,7 @@ footer{text-align:center}
 p.f{font-weight:600;font-size:15px}
 .file span{overflow-wrap:anywhere;text-align:center;min-width:0}
 select{max-width:100%}
+/* Visionneuse : une page à la fois, cadrée ; on glisse vers le haut pour la suivante. */
+.pages.paged{display:block;padding:0;max-height:none;overflow-y:auto;overflow-x:hidden;scroll-snap-type:y mandatory;-webkit-overflow-scrolling:touch}
+.pages.paged .slot{height:100%;display:flex;align-items:center;justify-content:center;scroll-snap-align:start;scroll-snap-stop:always}
+.pages.paged .page{flex:none}

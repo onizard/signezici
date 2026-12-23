@@ -5,7 +5,7 @@
 const $ = id => document.getElementById(id);
 const SVGNS = "http://www.w3.org/2000/svg";
 const SIG_W = 1000, SIG_H = 400, INK = "#2b2f33";
-const APP_VERSION = "v8 · deux documents";
+const APP_VERSION = "v9 · page par page";
 const MODE_LABEL = { sign: "à signer", paraphe: "à parapher", both: "à parapher et à signer" };
 const inkOf = s => s.strokes || s.initials || [];
 const verbOf = s => s.strokes && s.initials ? "Paraphé et signé" : s.initials ? "Paraphé" : "Signé";
@@ -42,10 +42,23 @@ async function fetchPdf(id) {
 }
 
 /* ---------- affichage d'un PDF ---------- */
+// Cadre la visionneuse sur une page entière : hauteur du cadre = une page, chaque page tient dedans.
+function layoutPages(container) {
+  const pages = container._pages || [], cw = container.clientWidth;
+  if (!cw || !pages.length) return;
+  const H = Math.min(cw / pages[0].ratio, window.innerHeight * 0.78);
+  container.style.height = Math.round(H) + "px";
+  for (const p of pages) p.el.style.width = Math.floor(Math.min(cw, H * p.ratio)) + "px";
+}
+addEventListener("resize", () => { for (const id of ["c-pages", "d-pages"]) layoutPages($(id)); });
+function showPage(container, index) {            // amène une page dans le cadre
+  const p = (container._pages || [])[index]; if (p) container.scrollTo({ top: p.el.parentNode.offsetTop - container.offsetTop, behavior: "smooth" });
+}
 async function renderPdf(bytes, container, onTap) {
-  container.textContent = "";
+  container.textContent = ""; container.classList.add("paged"); container.scrollTop = 0;
   const pdf = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
-  const pages = [];
+  const pages = []; container._pages = pages;
+  const hint = $(container.id + "-hint"); if (hint) show(hint, pdf.numPages > 1);
   const cssW = Math.min(container.clientWidth || 600, 900);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   for (let i = 1; i <= pdf.numPages; i++) {
@@ -58,13 +71,15 @@ async function renderPdf(bytes, container, onTap) {
     wrap.appendChild(cv);
     const num = document.createElement("span"); num.className = "num"; num.textContent = i + " / " + pdf.numPages;
     wrap.appendChild(num);
-    container.appendChild(wrap);
+    const slot = document.createElement("div"); slot.className = "slot"; slot.appendChild(wrap);
+    container.appendChild(slot);
     const idx = i - 1;
     if (onTap) wrap.addEventListener("click", ev => {
       const r = wrap.getBoundingClientRect();
       onTap(idx, (ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height);
     });
     pages.push({ el: wrap, ratio: base.width / base.height, wPt: base.width, hPt: base.height });
+    layoutPages(container);
     await page.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise;
   }
   return pages;
@@ -307,7 +322,10 @@ function highlightMine() {          // montre au signataire sa ligne dans le doc
   addCell(pg, sl.sig, "me");
   if (sl.date) addCell(pg, sl.date, "me", dateCellSvg(frDate(clientToday), sl.date.w * pg.wPt, sl.date.h * pg.hPt));
 }
-$("c-slot").addEventListener("change", () => { store("signezici:slot:" + clientId, $("c-slot").value || null); highlightMine(); });
+$("c-slot").addEventListener("change", () => {
+  store("signezici:slot:" + clientId, $("c-slot").value || null); highlightMine();
+  const sl = clientSlots.find(x => x.id === $("c-slot").value); if (sl) showPage($("c-pages"), sl.page);
+});
 $("c-send").onclick = async () => {
   const useSlots = clientSlots.length > 0;
   const name = $("c-name").value.trim(), slotId = $("c-slot").value;
