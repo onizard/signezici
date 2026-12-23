@@ -25,7 +25,7 @@
       <div class="msg" id="c-load">Ouverture du document…</div>
     </div>
     <div class="step" id="c-sign">
-      <h2><span class="n">2</span>Signez</h2>
+      <h2><span class="n">2</span><span id="c-title">Signez</span></h2>
       <div class="field" id="c-who" hidden>
         <label class="f" for="c-slot">Qui êtes-vous ?</label>
         <select id="c-slot"></select>
@@ -37,15 +37,24 @@
       <div class="field" id="c-date-box" hidden>
         <p class="hint" id="c-date-text"></p>
       </div>
-      <p class="hint">Signez au doigt ou à la souris dans le cadre blanc.</p>
-      <div class="pad"><canvas id="pad" aria-label="Zone de signature"></canvas></div>
-      <div class="row"><button class="btn small" id="pad-clear" type="button">Effacer et recommencer</button></div>
+      <div class="field" id="c-par-box" hidden>
+        <p class="f">Votre paraphe</p>
+        <p class="hint">Tracez vos initiales une seule fois. Elles seront reportées en bas de chaque page.</p>
+        <div class="pad half"><canvas id="pad2" aria-label="Zone de paraphe"></canvas></div>
+        <div class="row"><button class="btn small" id="pad2-clear" type="button">Effacer le paraphe</button></div>
+      </div>
+      <div class="field" id="c-sig-box">
+        <p class="f">Votre signature</p>
+        <p class="hint">Signez au doigt ou à la souris dans le cadre blanc.</p>
+        <div class="pad"><canvas id="pad" aria-label="Zone de signature"></canvas></div>
+        <div class="row"><button class="btn small" id="pad-clear" type="button">Effacer la signature</button></div>
+      </div>
       <p class="hint">En envoyant votre signature, vous confirmez avoir pris connaissance de ce document.</p>
       <button class="btn primary" id="c-send" type="button">Signer et envoyer</button>
       <div class="msg bad" id="c-send-err" hidden></div>
     </div>
     <div class="step done" id="c-done" hidden>
-      <h2>Signature envoyée</h2>
+      <h2>C'est envoyé</h2>
       <p id="c-done-text"></p>
       <p class="hint">Vous pouvez fermer cette page. Rien d'autre à faire.</p>
       <div class="row"><button class="btn small" id="c-again" type="button">Une erreur ? Signer à nouveau</button></div>
@@ -68,7 +77,13 @@
 <section class="view" id="v-list" hidden>
   <div class="step">
     <h2>Nouveau document</h2>
-    <p class="hint">Choisissez le PDF à faire signer. Vous obtenez aussitôt le lien à envoyer.</p>
+    <label class="f" for="up-mode">Ce document est</label>
+    <select id="up-mode">
+      <option value="sign">À signer</option>
+      <option value="paraphe">À parapher (initiales sur chaque page)</option>
+      <option value="both">À parapher et à signer</option>
+    </select>
+    <p class="hint">Choisissez ensuite le PDF. Vous obtenez aussitôt le lien à envoyer.</p>
     <div class="file btn primary"><span id="up-label">Choisir un PDF</span><input type="file" id="up-file" accept="application/pdf,.pdf"></div>
     <div class="msg" id="up-msg" hidden></div>
   </div>
@@ -86,6 +101,12 @@
   <div class="step">
     <h2><span class="n">1</span>Le lien à envoyer</h2>
     <p class="docname" id="d-name"></p>
+    <label class="f" for="d-mode">Ce document est</label>
+    <select id="d-mode">
+      <option value="sign">À signer</option>
+      <option value="paraphe">À parapher (initiales sur chaque page)</option>
+      <option value="both">À parapher et à signer</option>
+    </select>
     <label class="f" for="d-link">Lien de signature</label>
     <input type="text" id="d-link" readonly>
     <div class="row">

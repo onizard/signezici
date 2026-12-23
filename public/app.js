@@ -5,7 +5,10 @@
 const $ = id => document.getElementById(id);
 const SVGNS = "http://www.w3.org/2000/svg";
 const SIG_W = 1000, SIG_H = 400, INK = "#2b2f33";
-const APP_VERSION = "v6";
+const APP_VERSION = "v7 · paraphe";
+const MODE_LABEL = { sign: "à signer", paraphe: "à parapher", both: "à parapher et à signer" };
+const inkOf = s => s.strokes || s.initials || [];
+const verbOf = s => s.strokes && s.initials ? "Paraphé et signé" : s.initials ? "Paraphé" : "Signé";
 pdfjsLib.GlobalWorkerOptions.workerSrc = "/vendor/pdf.worker.min.js";
 
 function show(el, on) { el.hidden = !on; }
@@ -217,42 +220,51 @@ async function analyzePdf(bytes) {
 /* =====================================================================
    MODE SIGNATAIRE
    ===================================================================== */
-const pad = $("pad"), pctx = pad.getContext("2d");
-let strokes = [], cur = null, clientId = null, clientSlots = [], clientPages = [], clientToday = "";
-function resizePad() {
-  const r = pad.getBoundingClientRect(); if (!r.width) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  pad.width = Math.round(r.width * dpr); pad.height = Math.round(r.height * dpr);
-  drawPad();
+function makePad(cv) {                         // zone de dessin au doigt (signature ou paraphe)
+  const ctx = cv.getContext("2d"), P = { strokes: [] };
+  let cur = null;
+  P.draw = () => {
+    const k = cv.width / SIG_W;
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.lineWidth = 8 * k; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = INK;
+    for (const s of P.strokes) {
+      ctx.beginPath(); ctx.moveTo(s[0] * k, s[1] * k);
+      if (s.length === 2) ctx.lineTo(s[0] * k + 0.1, s[1] * k);
+      for (let i = 2; i + 1 < s.length; i += 2) ctx.lineTo(s[i] * k, s[i + 1] * k);
+      ctx.stroke();
+    }
+  };
+  P.resize = () => {
+    const r = cv.getBoundingClientRect(); if (!r.width) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+    P.draw();
+  };
+  P.clear = () => { P.strokes = []; P.draw(); };
+  P.count = () => P.strokes.reduce((n, s) => n + s.length / 2, 0);
+  const point = ev => {
+    const r = cv.getBoundingClientRect();
+    return [Math.round(Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * SIG_W),
+            Math.round(Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height)) * SIG_H)];
+  };
+  cv.addEventListener("pointerdown", ev => { ev.preventDefault(); try { cv.setPointerCapture(ev.pointerId); } catch (e) {} cur = point(ev); P.strokes.push(cur); P.draw(); });
+  cv.addEventListener("pointermove", ev => {
+    if (!cur) return;
+    const p = point(ev), n = cur.length;
+    if (Math.hypot(p[0] - cur[n - 2], p[1] - cur[n - 1]) >= 5) { cur.push(p[0], p[1]); P.draw(); }
+  });
+  for (const e of ["pointerup", "pointercancel"]) cv.addEventListener(e, () => { cur = null; });
+  return P;
 }
-function drawPad() {
-  const k = pad.width / SIG_W;
-  pctx.clearRect(0, 0, pad.width, pad.height);
-  pctx.lineWidth = 8 * k; pctx.lineCap = "round"; pctx.lineJoin = "round"; pctx.strokeStyle = INK;
-  for (const s of strokes) {
-    pctx.beginPath(); pctx.moveTo(s[0] * k, s[1] * k);
-    if (s.length === 2) pctx.lineTo(s[0] * k + 0.1, s[1] * k);
-    for (let i = 2; i + 1 < s.length; i += 2) pctx.lineTo(s[i] * k, s[i + 1] * k);
-    pctx.stroke();
-  }
-}
-function padPoint(ev) {
-  const r = pad.getBoundingClientRect();
-  return [Math.round(Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * SIG_W),
-          Math.round(Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height)) * SIG_H)];
-}
-pad.addEventListener("pointerdown", ev => { ev.preventDefault(); try { pad.setPointerCapture(ev.pointerId); } catch (e) {} cur = padPoint(ev); strokes.push(cur); drawPad(); });
-pad.addEventListener("pointermove", ev => {
-  if (!cur) return;
-  const p = padPoint(ev), n = cur.length;
-  if (Math.hypot(p[0] - cur[n - 2], p[1] - cur[n - 1]) >= 5) { cur.push(p[0], p[1]); drawPad(); }
-});
-for (const e of ["pointerup", "pointercancel"]) pad.addEventListener(e, () => { cur = null; });
-$("pad-clear").onclick = () => { strokes = []; drawPad(); };
+const sigPad = makePad($("pad")), parPad = makePad($("pad2"));
+let clientId = null, clientSlots = [], clientPages = [], clientToday = "", clientMode = "sign";
+function resizePad() { sigPad.resize(); parPad.resize(); }
+$("pad-clear").onclick = sigPad.clear;
+$("pad2-clear").onclick = parPad.clear;
 addEventListener("resize", resizePad);
 
 function showDone(info) {
-  $("c-done-text").textContent = "Merci " + info.name + ". Votre signature a bien été envoyée le " + fmtDate(info.t) + ".";
+  $("c-done-text").textContent = "Merci " + info.name + ". C'est bien enregistré, le " + fmtDate(info.t) + ".";
   show($("c-sign"), false); show($("c-done"), true);
 }
 async function startClient(id) {
@@ -267,6 +279,10 @@ async function startClient(id) {
   $("subtitle").textContent = meta.name;
   document.title = meta.name + " — Signez ici";
   show($("c-body"), true);
+  clientMode = meta.mode || "sign";
+  show($("c-par-box"), clientMode !== "sign"); show($("c-sig-box"), clientMode !== "paraphe");
+  $("c-title").textContent = clientMode === "both" ? "Paraphez et signez" : clientMode === "paraphe" ? "Paraphez" : "Signez";
+  $("c-send").textContent = sendLabel();
   const already = store("signezici:signed:" + id);
   if (meta.closed) { show($("c-sign"), false); setMsg($("c-err"), "Ce document n'est plus ouvert à la signature.", "warn"); }
   else if (already && already.name) showDone(already);
@@ -283,6 +299,7 @@ async function startClient(id) {
   try { clientPages = await renderPdf(await fetchPdf(id), $("c-pages")); show($("c-load"), false); highlightMine(); }
   catch (e) { setMsg($("c-load"), "Le document ne s'affiche pas. Rechargez la page ; si le problème continue, prévenez l'expéditeur.", "bad"); }
 }
+function sendLabel() { return clientMode === "both" ? "Parapher, signer et envoyer" : clientMode === "paraphe" ? "Parapher et envoyer" : "Signer et envoyer"; }
 function highlightMine() {          // montre au signataire sa ligne dans le document
   clearCells(clientPages);
   const sl = clientSlots.find(x => x.id === $("c-slot").value); if (!sl) return;
@@ -297,17 +314,19 @@ $("c-send").onclick = async () => {
   setMsg($("c-send-err"), "");
   if (useSlots && !slotId) { setMsg($("c-send-err"), "Choisissez votre nom dans la liste.", "bad"); $("c-slot").focus(); return; }
   if (!useSlots && !name) { setMsg($("c-send-err"), "Écrivez votre prénom et votre nom.", "bad"); $("c-name").focus(); return; }
-  if (strokes.reduce((n, s) => n + s.length / 2, 0) < 6) { setMsg($("c-send-err"), "Signez dans le cadre blanc.", "bad"); return; }
+  if (clientMode !== "sign" && parPad.count() < 6) { setMsg($("c-send-err"), "Tracez votre paraphe (vos initiales) dans le premier cadre blanc.", "bad"); return; }
+  if (clientMode !== "paraphe" && sigPad.count() < 6) { setMsg($("c-send-err"), "Signez dans le cadre blanc.", "bad"); return; }
+  const ink = { strokes: clientMode !== "paraphe" ? sigPad.strokes : undefined, initials: clientMode !== "sign" ? parPad.strokes : undefined };
   const btn = $("c-send"); btn.disabled = true; btn.textContent = "Envoi…";
   try {
-    const r = await api("/api/docs/" + clientId + "/sign", { method: "POST", body: useSlots ? { slotId, strokes } : { name, strokes } });
+    const r = await api("/api/docs/" + clientId + "/sign", { method: "POST", body: Object.assign(useSlots ? { slotId } : { name }, ink) });
     const info = { name: r.name, t: r.t };
     store("signezici:signed:" + clientId, info); if (!useSlots) store("signezici:name", r.name);
     showDone(info); $("c-done").scrollIntoView({ block: "center" });
   } catch (e) { setMsg($("c-send-err"), e.message, "bad"); }
-  btn.disabled = false; btn.textContent = "Signer et envoyer";
+  btn.disabled = false; btn.textContent = sendLabel();
 };
-$("c-again").onclick = () => { strokes = []; show($("c-done"), false); show($("c-sign"), true); $("c-name").value = store("signezici:name") || ""; resizePad(); };
+$("c-again").onclick = () => { sigPad.strokes = []; parPad.strokes = []; show($("c-done"), false); show($("c-sign"), true); $("c-name").value = store("signezici:name") || ""; resizePad(); };
 
 /* =====================================================================
    MODE ADMINISTRATEUR
@@ -340,7 +359,7 @@ async function openList() {
     const li = document.createElement("li"), b = document.createElement("button"); b.type = "button";
     const n = document.createElement("b"); n.textContent = d.name;
     const s = document.createElement("small");
-    s.textContent = "Déposé le " + fmtDate(d.createdAt) + " · " + d.count + (d.count > 1 ? " signatures" : " signature") + (d.closed ? " · clos" : "");
+    s.textContent = "Déposé le " + fmtDate(d.createdAt) + " · " + d.count + (d.count > 1 ? " signatures" : " signature") + " · " + MODE_LABEL[d.mode || "sign"] + (d.closed ? " · clos" : "");
     b.append(n, s); b.onclick = () => openDoc(d.id);
     li.appendChild(b); ul.appendChild(li);
   }
@@ -349,7 +368,7 @@ $("up-file").addEventListener("change", async e => {
   const f = e.target.files[0]; if (!f) return;
   setMsg($("up-msg"), "Envoi de « " + f.name + " »…");
   try {
-    const d = await api("/api/admin/docs", { method: "POST", admin: true, raw: true, body: f, headers: { "Content-Type": "application/pdf", "X-Filename": encodeURIComponent(f.name) } });
+    const d = await api("/api/admin/docs", { method: "POST", admin: true, raw: true, body: f, headers: { "Content-Type": "application/pdf", "X-Filename": encodeURIComponent(f.name), "X-Mode": $("up-mode").value } });
     setMsg($("up-msg"), ""); e.target.value = "";
     openDoc(d.id);
   } catch (err) { setMsg($("up-msg"), err.message, "bad"); e.target.value = ""; }
@@ -363,6 +382,7 @@ async function openDoc(id) {
   history.replaceState(null, "", "/#" + id);
   $("subtitle").textContent = doc.name;
   $("d-name").textContent = doc.name;
+  $("d-mode").value = doc.mode || "sign";
   const link = linkOf(id);
   $("d-link").value = link;
   $("d-wa").href = "https://wa.me/?text=" + encodeURIComponent("Bonjour, merci de lire et signer ce document : " + link);
@@ -510,6 +530,9 @@ async function refreshDoc() {
   try { const fresh = await api("/api/admin/docs/" + doc.id, { admin: true }); if (doc && fresh.id === doc.id) { doc = fresh; renderDoc(); } } catch (e) {}
 }
 $("d-refresh").onclick = refreshDoc;
+$("d-mode").addEventListener("change", async () => {
+  try { const r = await api("/api/admin/docs/" + doc.id, { method: "PATCH", admin: true, body: { mode: $("d-mode").value } }); doc.mode = r.mode; renderDoc(); } catch (e) {}
+});
 $("d-back").onclick = openList;
 $("d-copy").onclick = async () => {
   const inp = $("d-link"); let ok = false;
@@ -548,7 +571,7 @@ $("sig-size").addEventListener("input", () => { store("signezici:size", +$("sig-
 
 function signerRow(s, title, sub, pillKind, pillText) {
   const li = document.createElement("li");
-  const th = document.createElement("div"); th.className = "thumb"; if (s) th.appendChild(sigSvg(s.strokes));
+  const th = document.createElement("div"); th.className = "thumb"; if (s) th.appendChild(sigSvg(inkOf(s)));
   const who = document.createElement("div"); who.className = "who";
   const b = document.createElement("b"); b.textContent = title;
   const sm = document.createElement("small"); sm.textContent = sub;
@@ -573,14 +596,14 @@ function renderDoc() {
   const slots = doc.slots || [], n = doc.signatures.length;
   for (const sl of slots) {                                   // signataires désignés par le document
     const s = doc.signatures.find(x => x.slotId === sl.id);
-    const row = signerRow(s, sl.name, s ? "Signé le " + fmtDate(s.t) + (s.date ? " · date inscrite : " + frDate(s.date) : "") : "Pas encore signé", s ? "ok" : "wait", s ? "Signé" : "En attente");
+    const row = signerRow(s, sl.name, s ? verbOf(s) + " le " + fmtDate(s.t) + (s.date ? " · date inscrite : " + frDate(s.date) : "") : "En attente", s ? "ok" : "wait", s ? verbOf(s) : "En attente");
     if (s) row.acts.appendChild(removeButton(s));
     ul.appendChild(row.li);
   }
   for (const s of doc.signatures) {                           // signatures libres
     if (s.slotId && slots.some(x => x.id === s.slotId)) continue;
-    const row = signerRow(s, s.name, "Signé le " + fmtDate(s.t));
-    if (docPages.length) {
+    const row = signerRow(s, s.name, verbOf(s) + " le " + fmtDate(s.t));
+    if (docPages.length && s.strokes) {
       const p = document.createElement("button"); p.type = "button"; p.className = "btn small";
       p.textContent = armedId === s.id ? "Annuler" : (s.place ? "Déplacer (page " + (s.place.page + 1) + ")" : "Placer sur le document");
       p.onclick = () => { armedId = armedId === s.id ? null : s.id; renderDoc(); if (armedId) $("arm-msg").scrollIntoView({ block: "start", behavior: "smooth" }); };
@@ -608,6 +631,12 @@ function renderDoc() {
   $("d-export").disabled = !(docBytes && n > 0);
   renderPlacements();
 }
+// Emplacement des paraphes : petites cases alignées en bas à droite de la page, une par signataire.
+function parapheRects(wPt, hPt, n) {
+  const W = 40, H = 20, G = 4, M = 18, per = Math.max(1, Math.floor((wPt - 2 * M + G) / (W + G))), out = [];
+  for (let i = 0; i < n; i++) { const row = Math.floor(i / per), col = i % per; out.push({ x: wPt - M - (col + 1) * W - col * G, y: hPt - 8 - (row + 1) * H - row * 2, w: W, h: H }); }
+  return out;
+}
 function renderPlacements() {
   if (!doc) return;
   for (const pg of docPages) pg.el.querySelectorAll(".placed").forEach(n => n.remove());
@@ -615,12 +644,15 @@ function renderPlacements() {
   const slots = doc.slots || [];
   for (const sl of slots) {
     const pg = docPages[sl.page]; if (!pg) continue;
-    const s = doc.signatures.find(x => x.slotId === sl.id && !x.place);
+    const s = doc.signatures.find(x => x.slotId === sl.id && !x.place && x.strokes);
     addCell(pg, sl.sig, s ? "filled" : "", s ? sigCellSvg(s.strokes, sl.sig.w * pg.wPt, sl.sig.h * pg.hPt) : null);
     if (sl.date) addCell(pg, sl.date, s ? "filled" : "", s && s.date ? dateCellSvg(frDate(s.date), sl.date.w * pg.wPt, sl.date.h * pg.hPt) : null);
   }
+  const pars = doc.signatures.filter(x => x.initials);            // paraphes en bas de chaque page
+  for (const pg of docPages) parapheRects(pg.wPt, pg.hPt, pars.length).forEach((r, i) =>
+    addCell(pg, { u: r.x / pg.wPt, v: r.y / pg.hPt, w: r.w / pg.wPt, h: r.h / pg.hPt }, "filled", sigCellSvg(pars[i].initials, r.w, r.h)));
   for (const s of doc.signatures) {
-    if (!s.place) continue;
+    if (!s.place || !s.strokes) continue;
     const pg = docPages[s.place.page]; if (!pg) continue;
     const bx = boxFor(s, pg);
     const d = document.createElement("div"); d.className = "placed";
@@ -667,6 +699,7 @@ async function buildSignedPdf() {
   };
   const slots = doc.slots || [];
   for (const s of list) {
+    if (!s.strokes) continue;
     const slot = !s.place && s.slotId ? slots.find(x => x.id === s.slotId) : null;
     if (slot) {                                   // 1a. signature et date dans les cases reconnues
       const page = out.getPages()[slot.page]; if (!page) continue;
@@ -687,6 +720,14 @@ async function buildSignedPdf() {
     drawStrokes(page, s.strokes, (x, y) => toPdf(bx.u + x / SIG_W * bx.w, bx.v + y / SIG_H * bx.h), Math.max(0.7, bx.w * dispW * 0.008), L);
     const p = toPdf(bx.u, bx.v + bx.h + 8 / dispH);
     page.drawText(pdfSafe(s.name + " - " + fmtDate(s.t)), { x: p.x, y: p.y, size: 7, font, color: ink, rotate: L.degrees(R) });
+  }
+  const pars = list.filter(x => x.initials);    // 1c. paraphes en bas de chaque page du document
+  if (pars.length) for (const page of out.getPages()) {
+    const m = mapper(page);
+    parapheRects(m.dispW, m.dispH, pars.length).forEach((r, i) => {
+      const f = fitSig(pars[i].initials, r.w, r.h);
+      drawStrokes(page, pars[i].initials, (x, y) => { const q = f.map(x, y); return m.toPdf((r.x + q.x) / m.dispW, (r.y + q.y) / m.dispH); }, f.thick, L);
+    });
   }
   if (!$("d-recap").checked) return await out.save();
 
@@ -709,10 +750,11 @@ async function buildSignedPdf() {
   for (const s of list) {
     if (col === 0 && y - cellH < M) newPage(false);
     const x0 = M + col * (colW + 20), bw = 200, bh = 80, by = y - bh;
-    drawStrokes(page, s.strokes, (x, yy) => ({ x: x0 + x / SIG_W * bw, y: by + bh - yy / SIG_H * bh }), 1.5, L);
+    const fr = fitSig(inkOf(s), bw, bh);
+    drawStrokes(page, inkOf(s), (x, yy) => { const q = fr.map(x, yy); return { x: x0 + q.x, y: by + bh - q.y }; }, Math.max(1, fr.thick), L);
     page.drawLine({ start: { x: x0, y: by - 4 }, end: { x: x0 + colW, y: by - 4 }, thickness: 0.5, color: grey });
     page.drawText(pdfSafe(s.name), { x: x0, y: by - 18, size: 11, font: bold, color: ink });
-    page.drawText(pdfSafe("Signé le " + fmtDate(s.t)), { x: x0, y: by - 31, size: 8.5, font, color: grey });
+    page.drawText(pdfSafe(verbOf(s) + " le " + fmtDate(s.t)), { x: x0, y: by - 31, size: 8.5, font, color: grey });
     if (++col === 2) { col = 0; y -= cellH; }
   }
   return await out.save();

@@ -162,7 +162,9 @@ function cleanSlots(input) {
   return out;
 }
 function todayParis() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()); }
-const summary = m => ({ id: m.id, name: m.name, size: m.size, createdAt: m.createdAt, closed: !!m.closed, count: m.signatures.length, slots: (m.slots || []).length });
+const MODES = ['sign', 'paraphe', 'both'];
+const modeOf = m => MODES.includes(m.mode) ? m.mode : 'sign';
+const summary = m => ({ mode: modeOf(m), id: m.id, name: m.name, size: m.size, createdAt: m.createdAt, closed: !!m.closed, count: m.signatures.length, slots: (m.slots || []).length });
 
 /* ---------- routes ---------- */
 async function route(req, res) {
@@ -193,7 +195,7 @@ async function route(req, res) {
   if ((m = /^\/api\/docs\/([\w-]+)$/.exec(p)) && M === 'GET') {
     const meta = await loadMeta(m[1]);
     const slots = (meta.slots || []).map(s => ({ id: s.id, name: s.name, page: s.page, sig: s.sig, date: s.date, signed: meta.signatures.some(x => x.slotId === s.id) }));
-    return json(res, 200, { name: meta.name, size: meta.size, createdAt: meta.createdAt, closed: !!meta.closed, slots, today: todayParis() });
+    return json(res, 200, { name: meta.name, size: meta.size, createdAt: meta.createdAt, closed: !!meta.closed, mode: modeOf(meta), slots, today: todayParis() });
   }
   if ((m = /^\/api\/docs\/([\w-]+)\/pdf$/.exec(p)) && M === 'GET') {
     await loadMeta(m[1]);
@@ -203,12 +205,15 @@ async function route(req, res) {
   if ((m = /^\/api\/docs\/([\w-]+)\/sign$/.exec(p)) && M === 'POST') {
     if (limited('sign:' + clientIp(req), 40, 10 * 60e3)) throw fail(429, 'Trop d\'envois. Réessayez dans quelques minutes.');
     const b = await readJson(req, 300 * 1024);
-    const strokes = cleanStrokes(b.strokes), date = todayParis();   // la date est toujours celle du jour de la signature
+    let strokes = cleanStrokes(b.strokes), initials = cleanStrokes(b.initials);
+    const date = todayParis();                   // la date est toujours celle du jour de la signature
     let name = cleanName(b.name, 60);
-    if (!strokes) throw fail(400, 'La signature est vide.');
     const t = await withDoc(m[1], async () => {
       const meta = await loadMeta(m[1]);
       if (meta.closed) throw fail(403, 'Ce document n\'est plus ouvert à la signature.');
+      const mode = modeOf(meta);               // à signer, à parapher, ou les deux
+      if (mode === 'paraphe') strokes = null; else if (!strokes) throw fail(400, 'La signature est vide.');
+      if (mode === 'sign') initials = null; else if (!initials) throw fail(400, 'Le paraphe est vide.');
       const now = Date.now(), slots = meta.slots || [];
       let i, slotId = null;
       if (slots.length) {                      // document à cases : le signataire se désigne dans la liste
@@ -220,10 +225,10 @@ async function route(req, res) {
         if (!name) throw fail(400, 'Indiquez votre prénom et votre nom.');
         i = meta.signatures.findIndex(x => x.name.toLowerCase() === name.toLowerCase());
       }
-      if (i >= 0) Object.assign(meta.signatures[i], { name, t: now, strokes, date, slotId });
+      if (i >= 0) Object.assign(meta.signatures[i], { name, t: now, strokes, initials, date, slotId });
       else {
         if (meta.signatures.length >= 300) throw fail(403, 'Nombre maximal de signatures atteint.');
-        meta.signatures.push({ id: crypto.randomBytes(8).toString('base64url'), name, t: now, strokes, date, slotId, place: null });
+        meta.signatures.push({ id: crypto.randomBytes(8).toString('base64url'), name, t: now, strokes, initials, date, slotId, place: null });
       }
       await saveMeta(meta);
       return now;
@@ -247,7 +252,8 @@ async function route(req, res) {
     let name = 'document.pdf';
     try { name = cleanName(decodeURIComponent(String(req.headers['x-filename'] || '')), 120) || name; } catch (e) {}
     const id = crypto.randomBytes(18).toString('base64url');
-    const meta = { id, name, size: buf.length, hash: crypto.createHash('sha256').update(buf).digest('hex'), createdAt: Date.now(), closed: false, signatures: [] };
+    const mode = MODES.includes(req.headers['x-mode']) ? req.headers['x-mode'] : 'sign';
+    const meta = { id, name, mode, size: buf.length, hash: crypto.createHash('sha256').update(buf).digest('hex'), createdAt: Date.now(), closed: false, signatures: [] };
     await fsp.mkdir(dirOf(id), { recursive: true });
     await fsp.writeFile(path.join(dirOf(id), 'doc.pdf'), buf);
     await saveMeta(meta);
@@ -257,7 +263,7 @@ async function route(req, res) {
     if (M === 'GET') return json(res, 200, await loadMeta(m[1]));
     if (M === 'PATCH') {
       const b = await readJson(req, 4096);
-      const meta = await withDoc(m[1], async () => { const x = await loadMeta(m[1]); x.closed = !!b.closed; await saveMeta(x); return x; });
+      const meta = await withDoc(m[1], async () => { const x = await loadMeta(m[1]); if ('closed' in b) x.closed = !!b.closed; if (MODES.includes(b.mode)) x.mode = b.mode; await saveMeta(x); return x; });
       return json(res, 200, summary(meta));
     }
     if (M === 'DELETE') {

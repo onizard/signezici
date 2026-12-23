@@ -5,6 +5,8 @@ Faire signer un même PDF par plusieurs personnes, à distance, et récupérer u
 - **Administrateur** (`/`) : dépose un PDF, obtient un lien, l'envoie. Voit les signatures arriver, les place dans le document s'il le souhaite et télécharge un seul PDF signé, avec une page récapitulative.
 - **Signataire** (`/s/<lien>`) : ouvre le lien, lit le document à l'écran, écrit son nom, signe au doigt et envoie. Rien à télécharger ni à enregistrer.
 
+**À signer, à parapher, ou les deux** : au dépôt, on choisit le type de document. Pour un document à parapher, le signataire trace ses initiales une seule fois ; elles sont reportées en bas à droite de chaque page.
+
 **Listes d'émargement** : si le PDF contient un tableau avec une colonne de noms et une colonne « Signature » (et éventuellement « Date »), les cases sont reconnues au dépôt. Chaque signataire choisit son nom dans la liste ; sa signature et la date du jour vont directement dans sa ligne.
 
 Si la reconnaissance automatique ne trouve rien, « Indiquer les cases à la main » : on touche la case Signature puis la case Date de la première personne, et l'appli suit le quadrillage pour les lignes suivantes.

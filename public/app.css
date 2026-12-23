@@ -88,3 +88,5 @@ select{appearance:auto;font-weight:600}
 .page .cell.pick{border:2px solid #1c8a4b;background:rgba(28,138,75,.2)}
 .pages.picking .page{cursor:crosshair;outline:2px solid var(--accent)}
 footer{text-align:center}
+.pad.half{max-width:60%}
+p.f{font-weight:600;font-size:15px}
