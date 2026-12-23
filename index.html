@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signez ici</title>
+<meta name="claude:search" content="Outil pour faire signer un même PDF par plusieurs personnes à distance. Chaque signataire écrit son nom, signe au doigt et renvoie un code de signature par message. L'organisateur charge le PDF, colle les codes reçus, place les signatures et télécharge un seul PDF signé avec une page récapitulative. Signature électronique simple, feuille d'émargement, accusé de lecture.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Plan : un parapheur. Colonne unique étroite, étapes numérotées, vert, blanc et anthracite ; papier blanc pour tout ce qui se signe. */
+:root{--bg:#f3f6f4;--surface:#ffffff;--text:#2b2f33;--muted:#5d656a;--line:#d5dbd7;--accent:#1c8a4b;--accent-ink:#fff;--ok:#18733f;--warn:#8a5a00;--bad:#a8262b;--paper:#fff;--sig:#2b2f33;
+--display:"Bricolage Grotesque","Trebuchet MS",sans-serif;--body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#22262a;--surface:#2c3136;--text:#f1f4f2;--muted:#a3aca8;--line:#40474d;--accent:#4fcf88;--accent-ink:#0f2318;--ok:#6fdc9f;--warn:#e8b85a;--bad:#ff8a8e}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#22262a;--surface:#2c3136;--text:#f1f4f2;--muted:#a3aca8;--line:#40474d;--accent:#4fcf88;--accent-ink:#0f2318;--ok:#6fdc9f;--warn:#e8b85a;--bad:#ff8a8e}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.5 var(--body);-webkit-text-size-adjust:100%}
+main{max-width:640px;margin:0 auto;padding:20px 16px 64px;display:flex;flex-direction:column;gap:18px}
+button,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+header{border-left:5px solid var(--accent);padding-left:12px}
+header h1{font:700 30px/1.1 var(--display);margin:0 0 6px;text-wrap:balance}
+header p{margin:0;color:var(--muted)}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--line);padding:4px;border-radius:12px}
+.tabs button{border:0;background:transparent;padding:10px 8px;border-radius:9px;font-weight:600;cursor:pointer;color:var(--muted)}
+.tabs button[aria-selected="true"]{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.15)}
+</style>
+<header>
+  <h1>Signez ici</h1>
+  <p>Un PDF, plusieurs signataires, un seul fichier signé à la fin.</p>
+</header>
+<div class="tabs" role="tablist">
+  <button id="tab-signer" role="tab" aria-selected="true" aria-controls="view-signer">Je signe</button>
+  <button id="tab-rassembler" role="tab" aria-selected="false" aria-controls="view-rassembler">Je rassemble</button>
+</div>
+
+<style>
+.view{display:flex;flex-direction:column;gap:14px}
+.step{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.step h2{font:600 19px/1.2 var(--display);margin:0;display:flex;gap:10px;align-items:baseline}
+.step h2 .n{flex:none;width:26px;height:26px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font:600 14px/26px var(--body);text-align:center}
+.step p{margin:0}
+.hint{color:var(--muted);font-size:14px}
+label.f{font-weight:500;font-size:14px}
+input[type=text],textarea{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+textarea{min-height:96px;resize:vertical;font-size:13px;word-break:break-all}
+.btn{display:inline-flex;justify-content:center;align-items:center;gap:8px;padding:12px 16px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:600;cursor:pointer;text-decoration:none;color:var(--text)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.small{padding:7px 11px;font-size:14px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row .btn{flex:1 1 auto}
+.file{position:relative}
+.file input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.msg{font-size:14px;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+.msg.ok{border-color:var(--ok);color:var(--ok)}
+.msg.warn{border-color:var(--warn);color:var(--warn)}
+.msg.bad{border-color:var(--bad);color:var(--bad)}
+.docinfo{display:flex;flex-direction:column;gap:2px;font-size:14px}
+.docinfo b{overflow-wrap:anywhere}
+.print{font-variant-numeric:tabular-nums;letter-spacing:.04em;font-weight:600}
+.pad{position:relative;background:var(--paper);border:1px solid var(--line);border-radius:10px;aspect-ratio:5/2;overflow:hidden}
+.pad canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.pad::after{content:"";position:absolute;left:8%;right:8%;bottom:22%;border-bottom:1px dashed #b9c2bd;pointer-events:none}
+.pages{display:flex;flex-direction:column;gap:10px;max-height:70vh;overflow:auto;padding:8px;background:var(--bg);border:1px solid var(--line);border-radius:10px}
+.page{position:relative;background:var(--paper);box-shadow:0 1px 3px rgba(0,0,0,.25);line-height:0}
+.page canvas{width:100%;height:auto;display:block}
+.page .num{position:absolute;top:6px;right:6px;background:rgba(43,47,51,.8);color:#fff;font:500 11px/1 var(--body);padding:4px 6px;border-radius:6px}
+.page .placed{position:absolute;pointer-events:none;border:1px dashed #1c8a4b;border-radius:4px;background:rgba(28,138,75,.07)}
+.page .placed svg{width:100%;height:100%;display:block}
+.page .placed span{position:absolute;left:0;top:100%;font:500 10px/1.3 var(--body);color:var(--sig);white-space:nowrap}
+.pages.armed .page{cursor:copy;outline:2px solid var(--accent)}
+</style>
+
+<!-- ========== Vue signataire ========== -->
+<section class="view" id="view-signer" role="tabpanel">
+  <div class="step">
+    <h2><span class="n">1</span>Votre nom</h2>
+    <label class="f" for="signer-name">Prénom et nom</label>
+    <input type="text" id="signer-name" maxlength="60" autocomplete="name" placeholder="Camille Durand">
+  </div>
+  <div class="step">
+    <h2><span class="n">2</span>Le document reçu</h2>
+    <p class="hint">Ouvrez ici le PDF qu'on vous a envoyé. Votre signature sera rattachée à ce document précis. Le fichier reste sur votre appareil.</p>
+    <div class="file btn"><span id="s-file-label">Choisir le PDF</span><input type="file" id="s-file" accept="application/pdf,.pdf"></div>
+    <div class="docinfo" id="s-docinfo" hidden><b id="s-docname"></b><span>Empreinte du document : <span class="print" id="s-print"></span></span></div>
+    <div class="msg bad" id="s-doc-err" hidden></div>
+    <div class="pages" id="s-pages" hidden></div>
+  </div>
+  <div class="step">
+    <h2><span class="n">3</span>Votre signature</h2>
+    <p class="hint">Signez au doigt ou à la souris dans le cadre blanc.</p>
+    <div class="pad"><canvas id="pad" aria-label="Zone de signature"></canvas></div>
+    <div class="row"><button class="btn small" id="pad-clear" type="button">Effacer et recommencer</button></div>
+  </div>
+  <div class="step">
+    <h2><span class="n">4</span>Renvoyer votre signature</h2>
+    <p class="hint">Créez votre code, puis renvoyez-le par message à la personne qui vous a envoyé le document.</p>
+    <button class="btn primary" id="make-code" type="button">Créer mon code de signature</button>
+    <div class="msg bad" id="s-err" hidden></div>
+    <div id="code-box" hidden style="display:flex;flex-direction:column;gap:10px">
+      <div class="msg warn" id="s-nodoc" hidden>Code créé sans le PDF : il ne sera pas rattaché au document. Pour le rattacher, ouvrez le PDF à l'étape 2 puis recréez le code.</div>
+      <label class="f" for="code-out">Votre code de signature</label>
+      <textarea id="code-out" readonly></textarea>
+      <div class="row">
+        <button class="btn primary" id="copy-code" type="button">Copier le code</button>
+        <a class="btn" id="wa-link" href="https://wa.me/" target="_blank" rel="noopener">Envoyer par WhatsApp</a>
+      </div>
+      <div class="msg ok" id="s-ok" hidden></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.signers{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.signers li{display:grid;grid-template-columns:96px 1fr;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--bg)}
+.signers .thumb{background:var(--paper);border-radius:6px;aspect-ratio:5/2}
+.signers .thumb svg{width:100%;height:100%;display:block}
+.signers .who{display:flex;flex-direction:column;gap:4px;min-width:0}
+.signers .who b{overflow-wrap:anywhere}
+.signers .who small{color:var(--muted)}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;border:1px solid currentColor;width:fit-content}
+.pill.ok{color:var(--ok)}.pill.warn{color:var(--warn)}.pill.bad{color:var(--bad)}
+.signers .acts{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
+.summary{font-weight:600}
+.size{display:flex;align-items:center;gap:10px;font-size:14px}
+.size input{flex:1}
+</style>
+
+<!-- ========== Vue organisateur ========== -->
+<section class="view" id="view-rassembler" role="tabpanel" hidden>
+  <div class="step">
+    <h2><span class="n">1</span>Le PDF à faire signer</h2>
+    <p class="hint">Chargez le PDF, puis envoyez à vos collaborateurs ce même PDF et le lien de cette page. Le fichier reste sur votre appareil.</p>
+    <div class="file btn"><span id="a-file-label">Choisir le PDF</span><input type="file" id="a-file" accept="application/pdf,.pdf"></div>
+    <div class="docinfo" id="a-docinfo" hidden><b id="a-docname"></b><span>Empreinte du document : <span class="print" id="a-print"></span></span></div>
+    <div class="msg bad" id="a-doc-err" hidden></div>
+  </div>
+  <div class="step">
+    <h2><span class="n">2</span>Les codes reçus</h2>
+    <p class="hint">Collez ici les messages reçus, un ou plusieurs à la fois. Les codes sont retrouvés automatiquement dans le texte.</p>
+    <label class="f" for="codes-in">Codes de signature</label>
+    <textarea id="codes-in" placeholder="SIGZ1.…"></textarea>
+    <button class="btn primary" id="add-codes" type="button">Ajouter les signatures</button>
+    <div class="msg" id="a-add-msg" hidden></div>
+    <p class="summary" id="a-summary">Aucune signature pour l'instant.</p>
+    <ul class="signers" id="signers"></ul>
+    <div class="row" id="clear-row" hidden><button class="btn small" id="clear-all" type="button">Vider la liste (nouveau document)</button></div>
+  </div>
+  <div class="step" id="place-step" hidden>
+    <h2><span class="n">3</span>Placer les signatures</h2>
+    <p class="hint">Facultatif. Touchez « Placer » sur un signataire, puis l'endroit voulu dans le document. Toutes les signatures figurent de toute façon sur la page récapitulative ajoutée à la fin.</p>
+    <div class="msg" id="arm-msg" hidden></div>
+    <div class="size"><label for="sig-size">Taille</label><input type="range" id="sig-size" min="15" max="45" value="26"></div>
+    <div class="pages" id="a-pages"></div>
+  </div>
+  <div class="step">
+    <h2><span class="n">4</span>Le PDF signé</h2>
+    <button class="btn primary" id="export" type="button" disabled>Télécharger le PDF signé</button>
+    <div class="msg" id="a-exp-msg" hidden></div>
+    <p class="hint">Signature électronique simple : adaptée aux accusés de lecture, notes de service et procédures internes. Pour un contrat ou un avenant, utilisez un service de signature certifié.</p>
+  </div>
+</section>
+
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const SVGNS = "http://www.w3.org/2000/svg";
+const SIG_W = 1000, SIG_H = 400;           // repère d'une signature
+const STORE_KEY = "sigmulti:v1";
+if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+/* ---------- état ---------- */
+const state = { tab: "signer", name: "", strokes: [], signers: [] };
+let sDoc = null;   // {name, hash} côté signataire
+let aDoc = null;   // {name, hash, bytes, pages:[{el,ratio}]} côté organisateur
+let armedId = null;
+let userTouchedTabs = false;
+
+function show(el, on) { el.hidden = !on; }
+function setMsg(el, text, kind) { el.textContent = text; el.className = "msg" + (kind ? " " + kind : ""); show(el, !!text); }
+function fmtPrint(h) { return h ? h.slice(0, 12).toUpperCase().replace(/(.{4})(?=.)/g, "$1-") : "—"; }
+function fmtDate(t) { try { return new Date(t).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }); } catch (e) { return ""; } }
+
+/* ---------- onglets ---------- */
+function setTab(tab, fromUser) {
+  if (tab !== "signer" && tab !== "rassembler") tab = "signer";
+  state.tab = tab;
+  for (const t of ["signer", "rassembler"]) {
+    $("tab-" + t).setAttribute("aria-selected", String(t === tab));
+    show($("view-" + t), t === tab);
+  }
+  if (fromUser) { userTouchedTabs = true; try { history.replaceState(null, "", "#" + tab); } catch (e) { location.hash = tab; } }
+  if (tab === "signer") resizePad();
+}
+$("tab-signer").onclick = () => setTab("signer", true);
+$("tab-rassembler").onclick = () => setTab("rassembler", true);
+addEventListener("hashchange", () => setTab(location.hash.slice(1)));
+
+/* ---------- empreinte du document ---------- */
+async function sha256Hex(buf) {
+  if (!(window.crypto && crypto.subtle)) return null;
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
+  return Array.from(d, b => b.toString(16).padStart(2, "0")).join("");
+}
+
+/* ---------- affichage d'un PDF ---------- */
+async function renderPdf(bytes, container, onTap) {
+  container.textContent = "";
+  const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+  const pages = [];
+  const cssW = Math.min(container.clientWidth || 600, 900);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i);
+    const base = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: Math.min((cssW * dpr) / base.width, 2.5) });
+    const wrap = document.createElement("div");
+    wrap.className = "page";
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+    wrap.appendChild(cv);
+    const num = document.createElement("span");
+    num.className = "num"; num.textContent = i + " / " + pdf.numPages;
+    wrap.appendChild(num);
+    container.appendChild(wrap);
+    const idx = i - 1;
+    if (onTap) wrap.addEventListener("click", ev => {
+      const r = wrap.getBoundingClientRect();
+      onTap(idx, (ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height);
+    });
+    pages.push({ el: wrap, ratio: base.width / base.height });
+    await page.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise;
+  }
+  return pages;
+}
+
+/* ---------- dessin d'une signature en SVG ---------- */
+function sigSvg(strokes) {
+  const svg = document.createElementNS(SVGNS, "svg");
+  svg.setAttribute("viewBox", "0 0 " + SIG_W + " " + SIG_H);
+  svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+  for (const s of strokes) {
+    const pl = document.createElementNS(SVGNS, "polyline");
+    const pts = [];
+    for (let i = 0; i + 1 < s.length; i += 2) pts.push((+s[i] || 0) + "," + (+s[i + 1] || 0));
+    if (pts.length === 1) pts.push(pts[0]);
+    pl.setAttribute("points", pts.join(" "));
+    pl.setAttribute("fill", "none");
+    pl.setAttribute("stroke", "#2b2f33");
+    pl.setAttribute("stroke-width", "8");
+    pl.setAttribute("stroke-linecap", "round");
+    pl.setAttribute("stroke-linejoin", "round");
+    svg.appendChild(pl);
+  }
+  return svg;
+}
+
+/* ---------- zone de signature ---------- */
+const pad = $("pad"), pctx = pad.getContext("2d");
+let cur = null;
+function resizePad() {
+  const r = pad.getBoundingClientRect();
+  if (!r.width) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  pad.width = Math.round(r.width * dpr); pad.height = Math.round(r.height * dpr);
+  drawPad();
+}
+function drawPad() {
+  const k = pad.width / SIG_W;
+  pctx.clearRect(0, 0, pad.width, pad.height);
+  pctx.lineWidth = 8 * k; pctx.lineCap = "round"; pctx.lineJoin = "round"; pctx.strokeStyle = "#2b2f33";
+  for (const s of state.strokes) {
+    pctx.beginPath();
+    pctx.moveTo(s[0] * k, s[1] * k);
+    if (s.length === 2) pctx.lineTo(s[0] * k + 0.1, s[1] * k);
+    for (let i = 2; i + 1 < s.length; i += 2) pctx.lineTo(s[i] * k, s[i + 1] * k);
+    pctx.stroke();
+  }
+}
+function padPoint(ev) {
+  const r = pad.getBoundingClientRect();
+  const x = Math.round(Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * SIG_W);
+  const y = Math.round(Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height)) * SIG_H);
+  return [x, y];
+}
+pad.addEventListener("pointerdown", ev => {
+  ev.preventDefault();
+  try { pad.setPointerCapture(ev.pointerId); } catch (e) {}
+  cur = padPoint(ev); state.strokes.push(cur); drawPad();
+});
+pad.addEventListener("pointermove", ev => {
+  if (!cur) return;
+  const [x, y] = padPoint(ev), n = cur.length;
+  if (Math.hypot(x - cur[n - 2], y - cur[n - 1]) >= 5) { cur.push(x, y); drawPad(); }
+});
+for (const e of ["pointerup", "pointercancel"]) pad.addEventListener(e, () => { cur = null; });
+$("pad-clear").onclick = () => { state.strokes = []; drawPad(); show($("code-box"), false); };
+addEventListener("resize", resizePad);
+
+/* ---------- code de signature ---------- */
+function b64u(bytes) {
+  let s = ""; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function unb64u(str) {
+  const s = atob(str.replace(/-/g, "+").replace(/_/g, "/"));
+  const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+async function pipe(bytes, stream) {
+  const w = stream.writable.getWriter(); w.write(bytes); w.close();
+  return new Uint8Array(await new Response(stream.readable).arrayBuffer());
+}
+async function encodeCode(obj) {
+  const raw = new TextEncoder().encode(JSON.stringify(obj));
+  if (window.CompressionStream) {
+    try { return "SIGZ1." + b64u(await pipe(raw, new CompressionStream("deflate-raw"))) + ".OK"; } catch (e) {}
+  }
+  return "SIGJ1." + b64u(raw) + ".OK";
+}
+async function decodeCode(code) {
+  const m = /^SIG([ZJ])1\.([\w-]+)\.OK$/.exec(code);
+  if (!m) throw new Error("format");
+  let bytes = unb64u(m[2]);
+  if (m[1] === "Z") {
+    if (!window.DecompressionStream) throw new Error("navigateur");
+    bytes = await pipe(bytes, new DecompressionStream("deflate-raw"));
+  }
+  const o = JSON.parse(new TextDecoder().decode(bytes));
+  if (!o || o.v !== 1 || typeof o.n !== "string" || !Array.isArray(o.s)) throw new Error("contenu");
+  const strokes = [];
+  for (const s of o.s.slice(0, 400)) {
+    if (!Array.isArray(s) || s.length < 2) continue;
+    const c = [];
+    for (let i = 0; i + 1 < s.length && i < 4000; i += 2)
+      c.push(Math.max(0, Math.min(SIG_W, Math.round(+s[i]) || 0)), Math.max(0, Math.min(SIG_H, Math.round(+s[i + 1]) || 0)));
+    strokes.push(c);
+  }
+  if (!strokes.length) throw new Error("contenu");
+  return {
+    name: o.n.trim().slice(0, 60) || "Sans nom",
+    t: Number.isFinite(+o.t) ? +o.t : 0,
+    h: typeof o.h === "string" && /^[0-9a-f]{64}$/.test(o.h) ? o.h : null,
+    strokes
+  };
+}
+function findCodes(text) { return text.replace(/\s+/g, "").match(/SIG[ZJ]1\.[\w-]+\.OK/g) || []; }
+
+/* ---------- vue signataire ---------- */
+$("signer-name").addEventListener("input", e => { state.name = e.target.value; });
+$("s-file").addEventListener("change", async e => {
+  const f = e.target.files[0]; if (!f) return;
+  setMsg($("s-doc-err"), "");
+  try {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const hash = await sha256Hex(bytes);
+    sDoc = { name: f.name, hash };
+    $("s-docname").textContent = f.name; $("s-print").textContent = fmtPrint(hash);
+    show($("s-docinfo"), true); $("s-file-label").textContent = "Choisir un autre PDF";
+    show($("code-box"), false);
+    show($("s-pages"), true);
+    await renderPdf(bytes, $("s-pages"));
+  } catch (err) {
+    sDoc = null; show($("s-docinfo"), false); show($("s-pages"), false);
+    setMsg($("s-doc-err"), "Ce fichier ne s'ouvre pas comme un PDF. Vérifiez que c'est bien le PDF reçu, non protégé par mot de passe.", "bad");
+  }
+});
+$("make-code").onclick = async () => {
+  const name = $("signer-name").value.trim();
+  setMsg($("s-err"), ""); setMsg($("s-ok"), "");
+  if (!name) { setMsg($("s-err"), "Écrivez votre prénom et votre nom à l'étape 1.", "bad"); $("signer-name").focus(); return; }
+  const pts = state.strokes.reduce((n, s) => n + s.length / 2, 0);
+  if (pts < 6) { setMsg($("s-err"), "Signez dans le cadre blanc à l'étape 3.", "bad"); return; }
+  const code = await encodeCode({ v: 1, n: name, t: Date.now(), h: sDoc ? sDoc.hash : null, s: state.strokes });
+  $("code-out").value = code;
+  $("wa-link").href = "https://wa.me/?text=" + encodeURIComponent("Ma signature (" + name + ") : " + code);
+  show($("s-nodoc"), !(sDoc && sDoc.hash));
+  $("code-box").hidden = false;
+};
+$("copy-code").onclick = async () => {
+  const ta = $("code-out");
+  let ok = false;
+  try { await navigator.clipboard.writeText(ta.value); ok = true; }
+  catch (e) { ta.focus(); ta.select(); try { ok = document.execCommand("copy"); } catch (e2) {} }
+  setMsg($("s-ok"), ok ? "Code copié. Collez-le dans un message à l'expéditeur du document." : "La copie automatique est bloquée ici. Le code est sélectionné : copiez-le à la main, puis collez-le dans un message.", ok ? "ok" : "warn");
+};
+
+/* ---------- vue organisateur ---------- */
+function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify({ signers: state.signers })); } catch (e) {} }
+function statusOf(s) {
+  if (!s.h) return ["warn", "Document non joint à la signature"];
+  if (!aDoc || !aDoc.hash) return ["warn", "Chargez le PDF pour vérifier"];
+  return s.h === aDoc.hash ? ["ok", "Document vérifié"] : ["bad", "Signé sur un autre document"];
+}
+function exportable() { return state.signers.filter(s => statusOf(s)[0] !== "bad"); }
+function sizeFrac() { return (+$("sig-size").value || 26) / 100; }
+
+function renderSigners() {
+  const ul = $("signers"); ul.textContent = "";
+  for (const s of state.signers) {
+    const li = document.createElement("li");
+    const th = document.createElement("div"); th.className = "thumb"; th.appendChild(sigSvg(s.strokes));
+    const who = document.createElement("div"); who.className = "who";
+    const b = document.createElement("b"); b.textContent = s.name;
+    const sm = document.createElement("small"); sm.textContent = s.t ? "Signé le " + fmtDate(s.t) : "Date inconnue";
+    const [k, label] = statusOf(s);
+    const pill = document.createElement("span"); pill.className = "pill " + k; pill.textContent = label;
+    who.append(b, sm, pill);
+    const acts = document.createElement("div"); acts.className = "acts";
+    if (aDoc && k !== "bad") {
+      const p = document.createElement("button"); p.type = "button"; p.className = "btn small";
+      p.textContent = armedId === s.id ? "Annuler" : (s.place ? "Déplacer (page " + (s.place.page + 1) + ")" : "Placer sur le document");
+      p.onclick = () => { armedId = armedId === s.id ? null : s.id; renderAll(); if (armedId) $("place-step").scrollIntoView({ block: "start", behavior: "smooth" }); };
+      acts.appendChild(p);
+      if (s.place) {
+        const u = document.createElement("button"); u.type = "button"; u.className = "btn small"; u.textContent = "Enlever du document";
+        u.onclick = () => { s.place = null; save(); renderAll(); };
+        acts.appendChild(u);
+      }
+    }
+    const d = document.createElement("button"); d.type = "button"; d.className = "btn small"; d.textContent = "Retirer";
+    d.onclick = () => { state.signers = state.signers.filter(x => x !== s); if (armedId === s.id) armedId = null; save(); renderAll(); };
+    acts.appendChild(d);
+    li.append(th, who, acts);
+    ul.appendChild(li);
+  }
+  const n = state.signers.length, ok = exportable().length;
+  $("a-summary").textContent = n === 0 ? "Aucune signature pour l'instant."
+    : n + (n > 1 ? " signatures reçues" : " signature reçue") + (ok < n ? ", dont " + (n - ok) + " écartée" + (n - ok > 1 ? "s" : "") + " (autre document)" : "") + ".";
+  show($("clear-row"), n > 0);
+  $("export").disabled = !(aDoc && ok > 0);
+}
+function boxFor(s, pg) {   // cadre de la signature en fractions de la page affichée
+  const w = sizeFrac(), h = w * (SIG_H / SIG_W) * pg.ratio;
+  return { u: Math.max(0, Math.min(1 - w, s.place.u)), v: Math.max(0, Math.min(1 - h, s.place.v)), w, h };
+}
+function renderPlacements() {
+  if (!aDoc) return;
+  for (const pg of aDoc.pages) pg.el.querySelectorAll(".placed").forEach(n => n.remove());
+  for (const s of state.signers) {
+    if (!s.place || statusOf(s)[0] === "bad") continue;
+    const pg = aDoc.pages[s.place.page]; if (!pg) continue;
+    const bx = boxFor(s, pg);
+    const d = document.createElement("div"); d.className = "placed";
+    d.style.left = bx.u * 100 + "%"; d.style.top = bx.v * 100 + "%"; d.style.width = bx.w * 100 + "%"; d.style.height = bx.h * 100 + "%";
+    d.appendChild(sigSvg(s.strokes));
+    const lab = document.createElement("span"); lab.textContent = s.name; d.appendChild(lab);
+    pg.el.appendChild(d);
+  }
+  const armed = state.signers.find(s => s.id === armedId);
+  $("a-pages").classList.toggle("armed", !!armed);
+  if (armed) setMsg($("arm-msg"), "Touchez l'endroit du document où placer la signature de " + armed.name + ".", "ok");
+  else setMsg($("arm-msg"), "");
+}
+function renderAll() { renderSigners(); renderPlacements(); }
+function onPageTap(page, u, v) {
+  const s = state.signers.find(x => x.id === armedId); if (!s || !aDoc) return;
+  const w = sizeFrac(), h = w * (SIG_H / SIG_W) * aDoc.pages[page].ratio;
+  s.place = { page, u: u - w / 2, v: v - h / 2 };
+  armedId = null; save(); renderAll();
+}
+$("sig-size").addEventListener("input", renderPlacements);
+
+$("a-file").addEventListener("change", async e => {
+  const f = e.target.files[0]; if (!f) return;
+  setMsg($("a-doc-err"), ""); setMsg($("a-exp-msg"), "");
+  try {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const hash = await sha256Hex(bytes);
+    show($("place-step"), true);
+    const pages = await renderPdf(bytes, $("a-pages"), onPageTap);
+    const changed = aDoc && aDoc.hash !== hash;
+    aDoc = { name: f.name, hash, bytes, pages };
+    if (changed) state.signers.forEach(s => { s.place = null; });
+    state.signers.forEach(s => { if (s.place && !pages[s.place.page]) s.place = null; });
+    $("a-docname").textContent = f.name + " (" + pages.length + (pages.length > 1 ? " pages)" : " page)");
+    $("a-print").textContent = fmtPrint(hash);
+    show($("a-docinfo"), true); $("a-file-label").textContent = "Choisir un autre PDF";
+  } catch (err) {
+    aDoc = null; show($("a-docinfo"), false); show($("place-step"), false);
+    setMsg($("a-doc-err"), "Ce fichier ne s'ouvre pas comme un PDF. Choisissez un PDF non protégé par mot de passe.", "bad");
+  }
+  renderAll();
+});
+
+$("add-codes").onclick = async () => {
+  const codes = findCodes($("codes-in").value);
+  if (!codes.length) { setMsg($("a-add-msg"), "Aucun code trouvé dans ce texte. Un code commence par SIGZ1. et finit par .OK : demandez au signataire de le recopier en entier.", "bad"); return; }
+  let added = 0, replaced = 0, bad = 0;
+  for (const c of codes) {
+    try {
+      const s = await decodeCode(c);
+      s.id = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); s.place = null;
+      const i = state.signers.findIndex(x => x.name.toLowerCase() === s.name.toLowerCase());
+      if (i >= 0) { s.place = state.signers[i].place; state.signers[i] = s; replaced++; } else { state.signers.push(s); added++; }
+    } catch (err) { bad++; }
+  }
+  const parts = [];
+  if (added) parts.push(added + (added > 1 ? " signatures ajoutées" : " signature ajoutée"));
+  if (replaced) parts.push(replaced + (replaced > 1 ? " remplacées" : " remplacée") + " (même nom)");
+  if (bad) parts.push(bad + (bad > 1 ? " codes illisibles" : " code illisible") + " : à redemander");
+  setMsg($("a-add-msg"), parts.join(", ") + ".", bad ? "warn" : "ok");
+  if (added || replaced) $("codes-in").value = "";
+  save(); renderAll();
+};
+
+let clearArmed = false;
+$("clear-all").onclick = () => {
+  if (!clearArmed) { clearArmed = true; $("clear-all").textContent = "Confirmer : tout retirer"; setTimeout(() => { clearArmed = false; $("clear-all").textContent = "Vider la liste (nouveau document)"; }, 4000); return; }
+  clearArmed = false; state.signers = []; armedId = null; save(); renderAll();
+  $("clear-all").textContent = "Vider la liste (nouveau document)";
+};
+
+/* ---------- fabrication du PDF signé ---------- */
+function pdfSafe(s) { return String(s).normalize("NFC").replace(/[^\x20-\x7E\xA0-\xFF’‘“”–—…€œŒ]/g, "?"); }
+function drawStrokes(page, strokes, map, thickness, L) {
+  const color = L.rgb(0.169, 0.184, 0.2);
+  for (const s of strokes) {
+    if (s.length === 2) { const p = map(s[0], s[1]); page.drawCircle({ x: p.x, y: p.y, size: thickness / 2, color }); continue; }
+    for (let i = 0; i + 3 < s.length; i += 2)
+      page.drawLine({ start: map(s[i], s[i + 1]), end: map(s[i + 2], s[i + 3]), thickness, color, lineCap: L.LineCapStyle.Round });
+  }
+}
+async function buildSignedPdf() {
+  const L = PDFLib;
+  const doc = await L.PDFDocument.load(aDoc.bytes);
+  const font = await doc.embedFont(L.StandardFonts.Helvetica), bold = await doc.embedFont(L.StandardFonts.HelveticaBold);
+  const list = exportable();
+  const ink = L.rgb(0.169, 0.184, 0.2), grey = L.rgb(0.35, 0.38, 0.45), black = L.rgb(0.09, 0.1, 0.17);
+
+  // 1. signatures placées dans le document
+  for (const s of list) {
+    if (!s.place) continue;
+    const page = doc.getPages()[s.place.page], pg = aDoc.pages[s.place.page];
+    if (!page || !pg) continue;
+    const cb = page.getCropBox(), R = ((page.getRotation().angle % 360) + 360) % 360;
+    const toPdf = (u, v) => R === 90 ? { x: cb.x + v * cb.width, y: cb.y + u * cb.height }
+      : R === 180 ? { x: cb.x + (1 - u) * cb.width, y: cb.y + v * cb.height }
+      : R === 270 ? { x: cb.x + (1 - v) * cb.width, y: cb.y + (1 - u) * cb.height }
+      : { x: cb.x + u * cb.width, y: cb.y + (1 - v) * cb.height };
+    const bx = boxFor(s, pg);
+    const dispW = (R === 90 || R === 270) ? cb.height : cb.width, dispH = (R === 90 || R === 270) ? cb.width : cb.height;
+    drawStrokes(page, s.strokes, (x, y) => toPdf(bx.u + x / SIG_W * bx.w, bx.v + y / SIG_H * bx.h), Math.max(0.7, bx.w * dispW * 0.008), L);
+    const p = toPdf(bx.u, bx.v + bx.h + 8 / dispH);
+    page.drawText(pdfSafe(s.name + (s.t ? " - " + fmtDate(s.t) : "")), { x: p.x, y: p.y, size: 7, font, color: ink, rotate: L.degrees(R) });
+  }
+
+  // 2. page récapitulative
+  const W = 595.28, H = 841.89, M = 48, colW = (W - 2 * M - 20) / 2, cellH = 138;
+  let page = null, y = 0, col = 0;
+  const newPage = first => {
+    page = doc.addPage([W, H]); col = 0;
+    page.drawText(first ? "Page de signatures" : "Page de signatures (suite)", { x: M, y: H - M - 18, size: 18, font: bold, color: black });
+    let yy = H - M - 40;
+    if (first) {
+      page.drawText(pdfSafe("Document : " + aDoc.name).slice(0, 95), { x: M, y: yy, size: 10, font, color: black }); yy -= 14;
+      page.drawText("Empreinte du document d'origine (SHA-256, 12 premiers caractères) : " + fmtPrint(aDoc.hash), { x: M, y: yy, size: 9, font, color: grey }); yy -= 13;
+      page.drawText(pdfSafe(list.length + (list.length > 1 ? " signataires" : " signataire") + " - fichier assemblé le " + fmtDate(Date.now())), { x: M, y: yy, size: 9, font, color: grey }); yy -= 10;
+    }
+    page.drawLine({ start: { x: M, y: yy }, end: { x: W - M, y: yy }, thickness: 0.7, color: grey });
+    y = yy - 14;
+  };
+  newPage(true);
+  for (const s of list) {
+    if (col === 0 && y - cellH < M) newPage(false);
+    const x0 = M + col * (colW + 20), bw = 200, bh = 80, by = y - bh;
+    drawStrokes(page, s.strokes, (x, yy) => ({ x: x0 + x / SIG_W * bw, y: by + bh - yy / SIG_H * bh }), 1.5, L);
+    page.drawLine({ start: { x: x0, y: by - 4 }, end: { x: x0 + colW, y: by - 4 }, thickness: 0.5, color: grey });
+    page.drawText(pdfSafe(s.name), { x: x0, y: by - 18, size: 11, font: bold, color: black });
+    page.drawText(pdfSafe(s.t ? "Signé le " + fmtDate(s.t) : "Date de signature inconnue"), { x: x0, y: by - 31, size: 8.5, font, color: grey });
+    page.drawText(s.h ? "Empreinte du document vérifiée" : "Document non joint lors de la signature", { x: x0, y: by - 42, size: 8, font, color: grey });
+    if (++col === 2) { col = 0; y -= cellH; }
+  }
+  return await doc.save();
+}
+window.__buildSignedPdf = buildSignedPdf;
+
+const downloadsP = window.claude && window.claude.use ? window.claude.use("downloads").catch(() => null) : null;
+$("export").onclick = async () => {
+  const btn = $("export"); btn.disabled = true;
+  setMsg($("a-exp-msg"), "Préparation du PDF…");
+  try {
+    const bytes = await buildSignedPdf();
+    const filename = aDoc.name.replace(/\.pdf$/i, "").replace(/[^\p{L}\p{N} ._-]/gu, "").trim().slice(0, 80) + " - signe.pdf";
+    const n = exportable().length;
+    const done = "PDF prêt : " + n + (n > 1 ? " signatures" : " signature") + " dans un seul fichier.";
+    if (downloadsP) {
+      const dl = await downloadsP;
+      if (!dl) { setMsg($("a-exp-msg"), "Le téléchargement n'est pas disponible dans cet affichage. Ouvrez cette page connecté à votre compte Claude, en tant que propriétaire.", "bad"); }
+      else {
+        try { await dl.save({ filename, data: new Blob([bytes]) }); setMsg($("a-exp-msg"), done, "ok"); }
+        catch (err) {
+          const c = err && err.code;
+          setMsg($("a-exp-msg"), c === "declined" ? "Téléchargement annulé. Touchez de nouveau le bouton pour réessayer."
+            : c === "host_unavailable" ? "Cette application ne peut pas enregistrer de fichier. Ouvrez la page dans un navigateur ou sur un ordinateur."
+            : c === "rate_limited" ? "Une demande de téléchargement est déjà ouverte. Attendez un instant puis réessayez."
+            : "Le téléchargement n'a pas abouti. Réessayez depuis un navigateur.", "warn");
+        }
+      }
+    } else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })); a.download = filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setMsg($("a-exp-msg"), done, "ok");
+    }
+  } catch (err) {
+    setMsg($("a-exp-msg"), "Ce PDF ne peut pas être modifié (protégé ou endommagé). Réenregistrez-le en PDF simple, puis rechargez-le.", "bad");
+  }
+  btn.disabled = !(aDoc && exportable().length > 0);
+};
+
+/* ---------- démarrage ---------- */
+function start(d) {
+  d = d || {};
+  let stored = null;
+  try { stored = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch (e) {}
+  const signers = Array.isArray(d.signers) ? d.signers : (stored && Array.isArray(stored.signers) ? stored.signers : []);
+  state.signers = signers.filter(s => s && typeof s.name === "string" && Array.isArray(s.strokes));
+  if (typeof d.name === "string") { state.name = d.name; $("signer-name").value = d.name; }
+  if (Array.isArray(d.strokes)) state.strokes = d.strokes;
+  const h = location.hash.slice(1);
+  setTab(h === "signer" || h === "rassembler" ? h : (d.tab || "signer"));
+  if (h || d.tab) userTouchedTabs = true;
+  renderAll(); resizePad();
+  if (window.claude && window.claude.use) window.claude.use("user").then(u => u && u.isOwner()).then(own => { if (own && !userTouchedTabs) setTab("rassembler"); }).catch(() => {});
+}
+const hot = window.claude && window.claude.hot;
+if (hot && hot.snapshot) hot.snapshot(() => ({ tab: state.tab, name: state.name, strokes: state.strokes, signers: state.signers }));
+if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
+</script>
+</body>
+</html>
