@@ -253,7 +253,8 @@ async function route(req, res) {
     try { name = cleanName(decodeURIComponent(String(req.headers['x-filename'] || '')), 120) || name; } catch (e) {}
     const id = crypto.randomBytes(18).toString('base64url');
     const mode = MODES.includes(req.headers['x-mode']) ? req.headers['x-mode'] : 'sign';
-    const meta = { id, name, mode, size: buf.length, hash: crypto.createHash('sha256').update(buf).digest('hex'), createdAt: Date.now(), closed: false, signatures: [] };
+    const parPages = mode === 'both' ? Math.floor(Number(req.headers['x-par-pages'])) : 0;   // deux PDF réunis : paraphe sur les premières pages seulement
+    const meta = { id, name, mode, parPages: parPages > 0 && parPages < 5000 ? parPages : 0, size: buf.length, hash: crypto.createHash('sha256').update(buf).digest('hex'), createdAt: Date.now(), closed: false, signatures: [] };
     await fsp.mkdir(dirOf(id), { recursive: true });
     await fsp.writeFile(path.join(dirOf(id), 'doc.pdf'), buf);
     await saveMeta(meta);

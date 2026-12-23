@@ -82,9 +82,18 @@
       <option value="sign">À signer</option>
       <option value="paraphe">À parapher (initiales sur chaque page)</option>
       <option value="both">À parapher et à signer</option>
+      <option value="merge">Deux documents : un à parapher, puis un à signer</option>
     </select>
-    <p class="hint">Choisissez ensuite le PDF. Vous obtenez aussitôt le lien à envoyer.</p>
-    <div class="file btn primary"><span id="up-label">Choisir un PDF</span><input type="file" id="up-file" accept="application/pdf,.pdf"></div>
+    <div class="field" id="up-single">
+      <p class="hint">Choisissez ensuite le PDF. Vous obtenez aussitôt le lien à envoyer.</p>
+      <div class="file btn primary"><span id="up-label">Choisir un PDF</span><input type="file" id="up-file" accept="application/pdf,.pdf"></div>
+    </div>
+    <div class="field" id="up-merge" hidden>
+      <p class="hint">Les deux PDF sont réunis en un seul, le premier suivi du second. Vous n'avez qu'un seul lien à envoyer : le paraphe va sur les pages du premier, la signature sur le second.</p>
+      <div class="file btn"><span id="up-a-label">1. Choisir le PDF à parapher</span><input type="file" id="up-a" accept="application/pdf,.pdf"></div>
+      <div class="file btn"><span id="up-b-label">2. Choisir le PDF à signer</span><input type="file" id="up-b" accept="application/pdf,.pdf"></div>
+      <button class="btn primary" id="up-merge-go" type="button" disabled>Réunir et créer le lien</button>
+    </div>
     <div class="msg" id="up-msg" hidden></div>
   </div>
   <div class="step">
@@ -107,6 +116,7 @@
       <option value="paraphe">À parapher (initiales sur chaque page)</option>
       <option value="both">À parapher et à signer</option>
     </select>
+    <p class="hint" id="d-par-info" hidden></p>
     <label class="f" for="d-link">Lien de signature</label>
     <input type="text" id="d-link" readonly>
     <div class="row">

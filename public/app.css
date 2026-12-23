@@ -90,3 +90,5 @@ select{appearance:auto;font-weight:600}
 footer{text-align:center}
 .pad.half{max-width:60%}
 p.f{font-weight:600;font-size:15px}
+.file span{overflow-wrap:anywhere;text-align:center;min-width:0}
+select{max-width:100%}

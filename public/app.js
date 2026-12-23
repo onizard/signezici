@@ -5,7 +5,7 @@
 const $ = id => document.getElementById(id);
 const SVGNS = "http://www.w3.org/2000/svg";
 const SIG_W = 1000, SIG_H = 400, INK = "#2b2f33";
-const APP_VERSION = "v7 · paraphe";
+const APP_VERSION = "v8 · deux documents";
 const MODE_LABEL = { sign: "à signer", paraphe: "à parapher", both: "à parapher et à signer" };
 const inkOf = s => s.strokes || s.initials || [];
 const verbOf = s => s.strokes && s.initials ? "Paraphé et signé" : s.initials ? "Paraphé" : "Signé";
@@ -364,15 +364,50 @@ async function openList() {
     li.appendChild(b); ul.appendChild(li);
   }
 }
+async function uploadPdf(body, name, mode, parPages) {
+  const headers = { "Content-Type": "application/pdf", "X-Filename": encodeURIComponent(name), "X-Mode": mode };
+  if (parPages) headers["X-Par-Pages"] = String(parPages);
+  return api("/api/admin/docs", { method: "POST", admin: true, raw: true, body, headers });
+}
+$("up-mode").addEventListener("change", () => { const m = $("up-mode").value === "merge"; show($("up-merge"), m); show($("up-single"), !m); setMsg($("up-msg"), ""); });
 $("up-file").addEventListener("change", async e => {
   const f = e.target.files[0]; if (!f) return;
   setMsg($("up-msg"), "Envoi de « " + f.name + " »…");
   try {
-    const d = await api("/api/admin/docs", { method: "POST", admin: true, raw: true, body: f, headers: { "Content-Type": "application/pdf", "X-Filename": encodeURIComponent(f.name), "X-Mode": $("up-mode").value } });
+    const d = await uploadPdf(f, f.name, $("up-mode").value);
     setMsg($("up-msg"), ""); e.target.value = "";
     openDoc(d.id);
   } catch (err) { setMsg($("up-msg"), err.message, "bad"); e.target.value = ""; }
 });
+// Deux documents : le PDF à parapher puis le PDF à signer sont réunis ici, dans le navigateur, avant l'envoi.
+function mergeReady() {
+  const a = $("up-a").files[0], b = $("up-b").files[0];
+  $("up-a-label").textContent = a ? "1. À parapher : " + a.name : "1. Choisir le PDF à parapher";
+  $("up-b-label").textContent = b ? "2. À signer : " + b.name : "2. Choisir le PDF à signer";
+  $("up-merge-go").disabled = !(a && b);
+}
+$("up-a").addEventListener("change", mergeReady);
+$("up-b").addEventListener("change", mergeReady);
+$("up-merge-go").onclick = async () => {
+  const a = $("up-a").files[0], b = $("up-b").files[0]; if (!a || !b) return;
+  const btn = $("up-merge-go"); btn.disabled = true;
+  setMsg($("up-msg"), "Réunion des deux documents…");
+  let bytes, n1;
+  try {
+    const L = PDFLib, out = await L.PDFDocument.create();
+    const da = await L.PDFDocument.load(await a.arrayBuffer()), db = await L.PDFDocument.load(await b.arrayBuffer());
+    for (const p of await out.copyPages(da, da.getPageIndices())) out.addPage(p);
+    for (const p of await out.copyPages(db, db.getPageIndices())) out.addPage(p);
+    n1 = da.getPageCount(); bytes = await out.save();
+  } catch (err) { setMsg($("up-msg"), "Impossible de réunir ces deux fichiers : l'un d'eux n'est pas un PDF lisible, ou il est protégé par mot de passe.", "bad"); btn.disabled = false; return; }
+  try {
+    const base = n => n.replace(/\.pdf$/i, "");
+    setMsg($("up-msg"), "Envoi du document réuni…");
+    const d = await uploadPdf(new Blob([bytes], { type: "application/pdf" }), base(a.name) + " + " + base(b.name) + ".pdf", "both", n1);
+    setMsg($("up-msg"), ""); $("up-a").value = ""; $("up-b").value = ""; mergeReady();
+    openDoc(d.id);
+  } catch (err) { setMsg($("up-msg"), err.message, "bad"); btn.disabled = false; }
+};
 
 const linkOf = id => location.origin + "/s/" + id;
 async function openDoc(id) {
@@ -383,6 +418,7 @@ async function openDoc(id) {
   $("subtitle").textContent = doc.name;
   $("d-name").textContent = doc.name;
   $("d-mode").value = doc.mode || "sign";
+  setParInfo();
   const link = linkOf(id);
   $("d-link").value = link;
   $("d-wa").href = "https://wa.me/?text=" + encodeURIComponent("Bonjour, merci de lire et signer ce document : " + link);
@@ -530,8 +566,14 @@ async function refreshDoc() {
   try { const fresh = await api("/api/admin/docs/" + doc.id, { admin: true }); if (doc && fresh.id === doc.id) { doc = fresh; renderDoc(); } } catch (e) {}
 }
 $("d-refresh").onclick = refreshDoc;
+function setParInfo() {
+  const n = doc && doc.mode === "both" ? doc.parPages || 0 : 0;
+  $("d-par-info").textContent = n ? "Deux documents réunis : paraphe sur " + (n > 1 ? "les pages 1 à " + n : "la page 1") + ", signature sur la suite." : "";
+  show($("d-par-info"), n > 0);
+}
+const parOn = i => !(doc.mode === "both" && doc.parPages > 0 && i >= doc.parPages);   // cette page reçoit-elle les paraphes ?
 $("d-mode").addEventListener("change", async () => {
-  try { const r = await api("/api/admin/docs/" + doc.id, { method: "PATCH", admin: true, body: { mode: $("d-mode").value } }); doc.mode = r.mode; renderDoc(); } catch (e) {}
+  try { const r = await api("/api/admin/docs/" + doc.id, { method: "PATCH", admin: true, body: { mode: $("d-mode").value } }); doc.mode = r.mode; setParInfo(); renderDoc(); } catch (e) {}
 });
 $("d-back").onclick = openList;
 $("d-copy").onclick = async () => {
@@ -649,8 +691,8 @@ function renderPlacements() {
     if (sl.date) addCell(pg, sl.date, s ? "filled" : "", s && s.date ? dateCellSvg(frDate(s.date), sl.date.w * pg.wPt, sl.date.h * pg.hPt) : null);
   }
   const pars = doc.signatures.filter(x => x.initials);            // paraphes en bas de chaque page
-  for (const pg of docPages) parapheRects(pg.wPt, pg.hPt, pars.length).forEach((r, i) =>
-    addCell(pg, { u: r.x / pg.wPt, v: r.y / pg.hPt, w: r.w / pg.wPt, h: r.h / pg.hPt }, "filled", sigCellSvg(pars[i].initials, r.w, r.h)));
+  docPages.forEach((pg, pi) => parOn(pi) && parapheRects(pg.wPt, pg.hPt, pars.length).forEach((r, i) =>
+    addCell(pg, { u: r.x / pg.wPt, v: r.y / pg.hPt, w: r.w / pg.wPt, h: r.h / pg.hPt }, "filled", sigCellSvg(pars[i].initials, r.w, r.h))));
   for (const s of doc.signatures) {
     if (!s.place || !s.strokes) continue;
     const pg = docPages[s.place.page]; if (!pg) continue;
@@ -722,13 +764,14 @@ async function buildSignedPdf() {
     page.drawText(pdfSafe(s.name + " - " + fmtDate(s.t)), { x: p.x, y: p.y, size: 7, font, color: ink, rotate: L.degrees(R) });
   }
   const pars = list.filter(x => x.initials);    // 1c. paraphes en bas de chaque page du document
-  if (pars.length) for (const page of out.getPages()) {
+  if (pars.length) out.getPages().forEach((page, pi) => {
+    if (!parOn(pi)) return;
     const m = mapper(page);
     parapheRects(m.dispW, m.dispH, pars.length).forEach((r, i) => {
       const f = fitSig(pars[i].initials, r.w, r.h);
       drawStrokes(page, pars[i].initials, (x, y) => { const q = f.map(x, y); return m.toPdf((r.x + q.x) / m.dispW, (r.y + q.y) / m.dispH); }, f.thick, L);
     });
-  }
+  });
   if (!$("d-recap").checked) return await out.save();
 
   const W = 595.28, H = 841.89, M = 48, colW = (W - 2 * M - 20) / 2, cellH = 130;   // 2. page récapitulative

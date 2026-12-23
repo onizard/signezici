@@ -7,6 +7,8 @@ Faire signer un même PDF par plusieurs personnes, à distance, et récupérer u
 
 **À signer, à parapher, ou les deux** : au dépôt, on choisit le type de document. Pour un document à parapher, le signataire trace ses initiales une seule fois ; elles sont reportées en bas à droite de chaque page.
 
+**Deux documents, un seul lien** : on peut déposer un PDF à parapher et un PDF à signer ; ils sont réunis en un seul (le premier suivi du second). Le paraphe va sur les pages du premier, la signature sur le second.
+
 **Listes d'émargement** : si le PDF contient un tableau avec une colonne de noms et une colonne « Signature » (et éventuellement « Date »), les cases sont reconnues au dépôt. Chaque signataire choisit son nom dans la liste ; sa signature et la date du jour vont directement dans sa ligne.
 
 Si la reconnaissance automatique ne trouve rien, « Indiquer les cases à la main » : on touche la case Signature puis la case Date de la première personne, et l'appli suit le quadrillage pour les lignes suivantes.
