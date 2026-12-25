@@ -21,6 +21,7 @@
   <div id="c-body" hidden>
     <div class="step">
       <h2><span class="n">1</span>Lisez le document</h2>
+      <p class="hint" id="c-parts" hidden></p>
       <div class="pages" id="c-pages"></div>
       <div class="msg" id="c-load">Ouverture du document…</div>
     </div>
@@ -85,8 +86,10 @@
       <option value="merge">Deux documents : un à parapher, puis un à signer</option>
     </select>
     <div class="field" id="up-single">
-      <p class="hint">Choisissez ensuite le PDF. Vous obtenez aussitôt le lien à envoyer.</p>
-      <div class="file btn primary"><span id="up-label">Choisir un PDF</span><input type="file" id="up-file" accept="application/pdf,.pdf"></div>
+      <p class="hint">Choisissez ensuite un ou plusieurs PDF. Avec plusieurs PDF, ils sont réunis sous un seul lien : chaque collaborateur signe une seule fois, et sa signature est apposée sur chaque document.</p>
+      <ul class="mrows" id="up-list"></ul>
+      <div class="file btn primary" id="up-pick"><span id="up-label">Choisir un ou plusieurs PDF</span><input type="file" id="up-file" accept="application/pdf,.pdf" multiple></div>
+      <button class="btn primary" id="up-many-go" type="button" hidden>Réunir et créer le lien</button>
     </div>
     <div class="field" id="up-merge" hidden>
       <p class="hint">Les deux PDF sont réunis en un seul, le premier suivi du second. Vous n'avez qu'un seul lien à envoyer : le paraphe va sur les pages du premier, la signature sur le second.</p>

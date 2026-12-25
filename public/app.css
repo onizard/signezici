@@ -98,3 +98,5 @@ select{max-width:100%}
 .pages.paged .page{flex:none}
 .pages.paged.chain{overscroll-behavior-y:contain}
 .pages.paged.locked{overflow-y:hidden;touch-action:none}
+.mrows li span.nm{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px}
+.mrows:empty{display:none}

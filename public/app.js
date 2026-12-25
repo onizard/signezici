@@ -5,7 +5,7 @@
 const $ = id => document.getElementById(id);
 const SVGNS = "http://www.w3.org/2000/svg";
 const SIG_W = 1000, SIG_H = 400, INK = "#2b2f33";
-const APP_VERSION = "v13";
+const APP_VERSION = "v14 · plusieurs documents";
 const MODE_LABEL = { sign: "à signer", paraphe: "à parapher", both: "à parapher et à signer" };
 const inkOf = s => s.strokes || s.initials || [];
 const verbOf = s => s.strokes && s.initials ? "Paraphé et signé" : s.initials ? "Paraphé" : "Signé";
@@ -175,6 +175,13 @@ function dateCellSvg(text, w, h) {
   t.textContent = text; svg.appendChild(t);
   return svg;
 }
+function textSvg(text, w, h, size) {             // petit texte aligné à gauche (nom sous une signature)
+  const svg = cellSvg(w, h), t = document.createElementNS(SVGNS, "text");
+  t.setAttribute("x", "0"); t.setAttribute("y", String(size)); t.setAttribute("font-size", String(size));
+  t.setAttribute("font-family", "Helvetica, Arial, sans-serif"); t.setAttribute("fill", INK);
+  t.textContent = text; svg.appendChild(t);
+  return svg;
+}
 function addCell(pg, r, cls, child) {
   const d = document.createElement("div"); d.className = "cell" + (cls ? " " + cls : "");
   d.style.left = r.u * 100 + "%"; d.style.top = r.v * 100 + "%"; d.style.width = r.w * 100 + "%"; d.style.height = r.h * 100 + "%";
@@ -333,6 +340,8 @@ async function startClient(id) {
   document.title = meta.name + " — Signez ici";
   show($("c-body"), true);
   clientMode = meta.mode || "sign";
+  const parts = meta.parts || [];
+  if (parts.length > 1) { $("c-parts").textContent = parts.length + " documents réunis : " + parts.join(" ; ") + ". Vous signez une seule fois pour l'ensemble."; show($("c-parts"), true); }
   show($("c-par-box"), clientMode !== "sign"); show($("c-sig-box"), clientMode !== "paraphe");
   $("c-title").textContent = clientMode === "both" ? "Paraphez et signez" : clientMode === "paraphe" ? "Paraphez" : "Signez";
   $("c-send").textContent = sendLabel();
@@ -420,21 +429,68 @@ async function openList() {
     li.appendChild(b); ul.appendChild(li);
   }
 }
-async function uploadPdf(body, name, mode, parPages) {
+async function uploadPdf(body, name, mode, parPages, parts) {
   const headers = { "Content-Type": "application/pdf", "X-Filename": encodeURIComponent(name), "X-Mode": mode };
   if (parPages) headers["X-Par-Pages"] = String(parPages);
+  if (parts) headers["X-Parts"] = encodeURIComponent(JSON.stringify(parts));
   return api("/api/admin/docs", { method: "POST", admin: true, raw: true, body, headers });
 }
 $("up-mode").addEventListener("change", () => { const m = $("up-mode").value === "merge"; show($("up-merge"), m); show($("up-single"), !m); setMsg($("up-msg"), ""); });
+// Un PDF : envoi direct. Plusieurs PDF : on les range dans une liste, puis on les réunit en un seul avant l'envoi.
+let upFiles = [];
+function upRender() {
+  const ul = $("up-list"); ul.textContent = "";
+  upFiles.forEach((f, k) => {
+    const li = document.createElement("li"), nm = document.createElement("span"); nm.className = "nm"; nm.textContent = (k + 1) + ". " + f.name;
+    const up = document.createElement("button"); up.type = "button"; up.className = "btn small"; up.textContent = "Monter"; up.disabled = k === 0;
+    up.onclick = () => { upFiles.splice(k - 1, 0, upFiles.splice(k, 1)[0]); upRender(); };
+    const rm = document.createElement("button"); rm.type = "button"; rm.className = "btn small"; rm.textContent = "Retirer";
+    rm.onclick = () => { upFiles.splice(k, 1); upRender(); };
+    li.append(nm, up, rm); ul.appendChild(li);
+  });
+  const n = upFiles.length;
+  $("up-label").textContent = n ? "Ajouter un PDF" : "Choisir un ou plusieurs PDF";
+  $("up-pick").classList.toggle("primary", n === 0);
+  show($("up-many-go"), n > 0);
+  $("up-many-go").disabled = n < 2;
+  $("up-many-go").textContent = n < 2 ? "Ajoutez au moins un autre PDF" : "Réunir les " + n + " documents et créer le lien";
+}
+async function mergeFiles(files) {                // réunit des PDF dans l'ordre donné
+  const L = PDFLib, out = await L.PDFDocument.create(), parts = [];
+  for (const f of files) {
+    const d = await L.PDFDocument.load(await f.arrayBuffer());
+    for (const p of await out.copyPages(d, d.getPageIndices())) out.addPage(p);
+    parts.push({ name: f.name.replace(/\.pdf$/i, ""), pages: d.getPageCount() });
+  }
+  return { bytes: await out.save(), parts };
+}
 $("up-file").addEventListener("change", async e => {
-  const f = e.target.files[0]; if (!f) return;
+  const picked = Array.from(e.target.files); e.target.value = "";
+  if (!picked.length) return;
+  if (picked.length > 1 || upFiles.length) { upFiles = upFiles.concat(picked).slice(0, 30); setMsg($("up-msg"), ""); upRender(); return; }
+  const f = picked[0];
   setMsg($("up-msg"), "Envoi de « " + f.name + " »…");
   try {
     const d = await uploadPdf(f, f.name, $("up-mode").value);
-    setMsg($("up-msg"), ""); e.target.value = "";
+    setMsg($("up-msg"), "");
     openDoc(d.id);
-  } catch (err) { setMsg($("up-msg"), err.message, "bad"); e.target.value = ""; }
+  } catch (err) { setMsg($("up-msg"), err.message, "bad"); }
 });
+$("up-many-go").onclick = async () => {
+  if (upFiles.length < 2) return;
+  const btn = $("up-many-go"); btn.disabled = true;
+  setMsg($("up-msg"), "Réunion des " + upFiles.length + " documents…");
+  let m;
+  try { m = await mergeFiles(upFiles); }
+  catch (err) { setMsg($("up-msg"), "Impossible de réunir ces fichiers : l'un d'eux n'est pas un PDF lisible, ou il est protégé par mot de passe.", "bad"); btn.disabled = false; return; }
+  try {
+    setMsg($("up-msg"), "Envoi du document réuni…");
+    const name = m.parts[0].name + (m.parts.length === 2 ? " + " + m.parts[1].name : " + " + (m.parts.length - 1) + " autres") + ".pdf";
+    const d = await uploadPdf(new Blob([m.bytes], { type: "application/pdf" }), name, $("up-mode").value, 0, m.parts);
+    setMsg($("up-msg"), ""); upFiles = []; upRender();
+    openDoc(d.id);
+  } catch (err) { setMsg($("up-msg"), err.message, "bad"); btn.disabled = false; }
+};
 // Deux documents : le PDF à parapher puis le PDF à signer sont réunis ici, dans le navigateur, avant l'envoi.
 function mergeReady() {
   const a = $("up-a").files[0], b = $("up-b").files[0];
@@ -491,11 +547,11 @@ async function openDoc(id) {
   } catch (e) { setMsg($("d-load"), "Le document ne s'affiche pas. Rechargez la page.", "bad"); }
   renderDoc();
   if (docBytes && doc && !doc.analyzed) await runAnalysis();
-  if (doc) $("d-recap").checked = !(doc.slots && doc.slots.length);
+  if (doc) $("d-recap").checked = !(doc.slots && doc.slots.length) && !multi();
 }
 async function saveSlots(slots) {
   try { const fresh = await api("/api/admin/docs/" + doc.id + "/slots", { method: "PUT", admin: true, body: { slots } }); if (doc && fresh.id === doc.id) doc = fresh; } catch (e) {}
-  if (doc) $("d-recap").checked = !(doc.slots && doc.slots.length);
+  if (doc) $("d-recap").checked = !(doc.slots && doc.slots.length) && !multi();
   renderDoc();
 }
 async function runAnalysis() {
@@ -622,10 +678,38 @@ async function refreshDoc() {
   try { const fresh = await api("/api/admin/docs/" + doc.id, { admin: true }); if (doc && fresh.id === doc.id) { doc = fresh; renderDoc(); } } catch (e) {}
 }
 $("d-refresh").onclick = refreshDoc;
+const multi = () => !!(doc && doc.parts && doc.parts.length > 1);
 function setParInfo() {
   const n = doc && doc.mode === "both" ? doc.parPages || 0 : 0;
-  $("d-par-info").textContent = n ? "Deux documents réunis : paraphe sur " + (n > 1 ? "les pages 1 à " + n : "la page 1") + ", signature sur la suite." : "";
-  show($("d-par-info"), n > 0);
+  let txt = n ? "Deux documents réunis : paraphe sur " + (n > 1 ? "les pages 1 à " + n : "la page 1") + ", signature sur la suite." : "";
+  if (multi()) txt = doc.parts.length + " documents réunis : " + doc.parts.map(p => p.name).join(" ; ") + "." + (doc.mode !== "paraphe" ? " Chaque signature est apposée sur chacun d'eux, à la fin du document." : "");
+  $("d-par-info").textContent = txt;
+  show($("d-par-info"), !!txt);
+}
+// Plusieurs documents réunis : la signature unique de chaque personne est reportée à la fin de chaque document,
+// sauf sur celui où elle a déjà sa case (tableau reconnu) ou un emplacement choisi à la main.
+function signRects(wPt, hPt, n) {
+  const W = 120, H = 44, G = 8, M = 24, per = Math.max(1, Math.floor((wPt - 2 * M + G) / (W + G))), out = [];
+  for (let i = 0; i < n; i++) { const row = Math.floor(i / per), col = i % per; out.push({ x: M + col * (W + G), y: hPt - 56 - H - row * (H + 16), w: W, h: H }); }
+  return out;
+}
+function autoSignPlan() {
+  if (!multi() || !docPages.length) return [];
+  const slots = doc.slots || [], plan = [];
+  let start = 0;
+  for (const part of doc.parts) {
+    const end = start + part.pages - 1, pg = docPages[end];
+    const inPart = p => p >= start && p <= end;
+    const need = doc.signatures.filter(s => {
+      if (!s.strokes) return false;
+      if (s.place) return !inPart(s.place.page);
+      const sl = s.slotId ? slots.find(x => x.id === s.slotId) : null;
+      return !(sl && inPart(sl.page));
+    });
+    if (pg) signRects(pg.wPt, pg.hPt, need.length).forEach((r, i) => plan.push({ page: end, s: need[i], r }));
+    start = end + 1;
+  }
+  return plan;
 }
 const parOn = i => !(doc.mode === "both" && doc.parPages > 0 && i >= doc.parPages);   // cette page reçoit-elle les paraphes ?
 $("d-mode").addEventListener("change", async () => {
@@ -721,7 +805,7 @@ function renderDoc() {
     $("d-place-hint").textContent = "Aperçu : les cases reconnues sont entourées en pointillés et se remplissent à mesure que les signatures arrivent.";
   } else {
     $("d-summary").textContent = (n === 0 ? "Aucune signature pour l'instant." : n + (n > 1 ? " signatures reçues." : " signature reçue.")) + (doc.closed ? " Signatures closes." : "");
-    if (doc.analyzed) setMsg($("d-slots-msg"), "Pas de tableau de signatures reconnu dans ce document : chaque signataire écrit son nom, et vous placez les signatures vous-même si besoin.");
+    if (doc.analyzed) setMsg($("d-slots-msg"), multi() ? "Pas de tableau de signatures reconnu : chaque signataire écrit son nom, et sa signature est reportée à la fin de chaque document." : "Pas de tableau de signatures reconnu dans ce document : chaque signataire écrit son nom, et vous placez les signatures vous-même si besoin.");
     $("d-place-hint").textContent = "Facultatif. Touchez « Placer » sur un signataire, puis l'endroit voulu dans le document.";
   }
   show($("d-noslots"), slots.length > 0);
@@ -745,6 +829,11 @@ function renderPlacements() {
     const s = doc.signatures.find(x => x.slotId === sl.id && !x.place && x.strokes);
     addCell(pg, sl.sig, s ? "filled" : "", s ? sigCellSvg(s.strokes, sl.sig.w * pg.wPt, sl.sig.h * pg.hPt) : null);
     if (sl.date) addCell(pg, sl.date, s ? "filled" : "", s && s.date ? dateCellSvg(frDate(s.date), sl.date.w * pg.wPt, sl.date.h * pg.hPt) : null);
+  }
+  for (const it of autoSignPlan()) {                               // signatures reportées à la fin de chaque document
+    const pg = docPages[it.page], r = it.r;
+    addCell(pg, { u: r.x / pg.wPt, v: r.y / pg.hPt, w: r.w / pg.wPt, h: r.h / pg.hPt }, "filled", sigCellSvg(it.s.strokes, r.w, r.h));
+    addCell(pg, { u: r.x / pg.wPt, v: (r.y + r.h + 1) / pg.hPt, w: r.w / pg.wPt, h: 8 / pg.hPt }, "filled", textSvg(it.s.name, r.w, 8, 6.5));
   }
   const pars = doc.signatures.filter(x => x.initials);            // paraphes en bas de chaque page
   docPages.forEach((pg, pi) => parOn(pi) && parapheRects(pg.wPt, pg.hPt, pars.length).forEach((r, i) =>
@@ -819,7 +908,15 @@ async function buildSignedPdf() {
     const p = toPdf(bx.u, bx.v + bx.h + 8 / dispH);
     page.drawText(pdfSafe(s.name + " - " + fmtDate(s.t)), { x: p.x, y: p.y, size: 7, font, color: ink, rotate: L.degrees(R) });
   }
-  const pars = list.filter(x => x.initials);    // 1c. paraphes en bas de chaque page du document
+  for (const it of autoSignPlan()) {            // 1c. plusieurs documents : signature reportée à la fin de chacun
+    const page = out.getPages()[it.page]; if (!page) continue;
+    const m = mapper(page), r = it.r, f = fitSig(it.s.strokes, r.w, r.h);
+    drawStrokes(page, it.s.strokes, (x, y) => { const q = f.map(x, y); return m.toPdf((r.x + q.x) / m.dispW, (r.y + q.y) / m.dispH); }, Math.max(0.8, f.thick), L);
+    const q1 = m.toPdf(r.x / m.dispW, (r.y + r.h + 7) / m.dispH), q2 = m.toPdf(r.x / m.dispW, (r.y + r.h + 13.5) / m.dispH);
+    page.drawText(pdfSafe(it.s.name).slice(0, 40), { x: q1.x, y: q1.y, size: 6.5, font: bold, color: ink, rotate: L.degrees(m.R) });
+    page.drawText(pdfSafe("Signé le " + fmtDate(it.s.t)), { x: q2.x, y: q2.y, size: 5.5, font, color: grey, rotate: L.degrees(m.R) });
+  }
+  const pars = list.filter(x => x.initials);    // 1d. paraphes en bas de chaque page du document
   if (pars.length) out.getPages().forEach((page, pi) => {
     if (!parOn(pi)) return;
     const m = mapper(page);

@@ -195,7 +195,7 @@ async function route(req, res) {
   if ((m = /^\/api\/docs\/([\w-]+)$/.exec(p)) && M === 'GET') {
     const meta = await loadMeta(m[1]);
     const slots = (meta.slots || []).map(s => ({ id: s.id, name: s.name, page: s.page, sig: s.sig, date: s.date, signed: meta.signatures.some(x => x.slotId === s.id) }));
-    return json(res, 200, { name: meta.name, size: meta.size, createdAt: meta.createdAt, closed: !!meta.closed, mode: modeOf(meta), slots, today: todayParis() });
+    return json(res, 200, { name: meta.name, size: meta.size, createdAt: meta.createdAt, closed: !!meta.closed, mode: modeOf(meta), parts: (meta.parts || []).map(p => p.name), slots, today: todayParis() });
   }
   if ((m = /^\/api\/docs\/([\w-]+)\/pdf$/.exec(p)) && M === 'GET') {
     await loadMeta(m[1]);
@@ -254,7 +254,13 @@ async function route(req, res) {
     const id = crypto.randomBytes(18).toString('base64url');
     const mode = MODES.includes(req.headers['x-mode']) ? req.headers['x-mode'] : 'sign';
     const parPages = mode === 'both' ? Math.floor(Number(req.headers['x-par-pages'])) : 0;   // deux PDF réunis : paraphe sur les premières pages seulement
-    const meta = { id, name, mode, parPages: parPages > 0 && parPages < 5000 ? parPages : 0, size: buf.length, hash: crypto.createHash('sha256').update(buf).digest('hex'), createdAt: Date.now(), closed: false, signatures: [] };
+    let parts = [];                               // plusieurs PDF réunis : nom et nombre de pages de chacun, dans l'ordre
+    try {
+      const raw = JSON.parse(decodeURIComponent(String(req.headers['x-parts'] || '[]')));
+      if (Array.isArray(raw)) parts = raw.slice(0, 30).map(p => ({ name: cleanName(p && p.name, 80) || 'Document', pages: Math.floor(Number(p && p.pages)) })).filter(p => p.pages >= 1 && p.pages < 5000);
+    } catch (e) {}
+    if (parts.length < 2) parts = [];
+    const meta = { id, name, mode, parts, parPages: parPages > 0 && parPages < 5000 ? parPages : 0, size: buf.length, hash: crypto.createHash('sha256').update(buf).digest('hex'), createdAt: Date.now(), closed: false, signatures: [] };
     await fsp.mkdir(dirOf(id), { recursive: true });
     await fsp.writeFile(path.join(dirOf(id), 'doc.pdf'), buf);
     await saveMeta(meta);
